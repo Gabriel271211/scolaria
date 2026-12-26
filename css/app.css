@@ -1881,3 +1881,16 @@ body.dark .ann-piege{background:#2a2110;border-color:#5a4516;color:#e0b860}
 .ob-btn-primary:disabled{background:var(--bord);color:var(--mu);cursor:not-allowed}
 .ob-finish-wrap{display:flex;flex-direction:column;align-items:center;gap:8px}
 .ob-finish-wrap .ob-mascot{font-size:80px}
+
+/* ── Révision espacée ── */
+.rs-jour { display: flex; align-items: center; gap: 12px; background: var(--accent-l); border: 1.5px solid var(--accent); border-radius: 16px; padding: 14px 16px; margin-bottom: 16px; }
+.rs-jour-info { flex: 1; min-width: 0; }
+.rs-jour-t { font-size: 15px; font-weight: 800; color: var(--tx); }
+.rs-jour-s { font-size: 13px; color: var(--mu); margin-top: 2px; }
+.rs-jour-btn { min-height: 44px; padding: 0 18px; border: none; border-radius: 12px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 800; font-family: var(--fb); cursor: pointer; }
+.rs-fini { background: var(--card); border: 1px solid var(--bord); font-size: 13px; color: var(--mu); }
+.rs-dues { color: var(--accent); }
+.rs-paquet { font-size: 12px; font-weight: 700; color: var(--mu); margin-bottom: 8px; }
+.rs-suite { font-size: 13px; color: var(--mu); margin: -10px 0 18px; }
+.rev-act-row button { flex-direction: column; gap: 2px; }
+.rev-act-row small { font-size: 12px; font-weight: 600; }

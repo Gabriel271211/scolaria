@@ -9,7 +9,8 @@
    - change d'un seul cote            → on garde ce changement (ajout, modification OU suppression) ;
    - supprime d'un cote, modifie de l'autre → on garde l'element ;
    - modifie des deux cotes           → le telephone gagne ; pour un cours, l'autre version est
-                                        gardee en copie (jamais de texte perdu) ;
+                                        gardee en copie (jamais de texte perdu) ; pour un paquet de
+                                        flashcards, la reponse la plus recente de chaque carte ;
    - base inconnue                    → on ne supprime rien, on garde tout. */
 
 /* listes d'objets { id } ; valeur = ou vont les elements presents seulement sur le telephone */
@@ -102,6 +103,14 @@ function _fuFusionObjet(L, R, b) {
 }
 var _fuNum = 0;
 function _fuNouvelId(k) { var n = Date.now() + (++_fuNum); return k === 'sk_dv' || k === 'sk_decks' || k === 'sk_hist' ? n : (k === 'sk_cours' ? 'm' : k === 'sk_ctrl' ? 'c' : 'k') + n; }
+/* Paquet revise sur deux appareils : pour chaque carte, la reponse la plus recente gagne */
+function _fuPaquet(y, x) {
+  if (!Array.isArray(y.cards) || !Array.isArray(x.cards)) return y;
+  return Object.assign({}, y, { cards: y.cards.map(function(c, i) {
+    var a = x.cards[i];
+    return c && a && a.q === c.q && a.a === c.a && (+a.vu || 0) > (+c.vu || 0) ? a : c;
+  }) });
+}
 function _fuFusionListe(k, L, R, b) {
   var parId = {}, vus = {}, res = [], plus = [];
   L.forEach(function(x) { parId[x.id] = x; });
@@ -122,7 +131,7 @@ function _fuFusionListe(k, L, R, b) {
       /* anciens numeros 1, 2, 3… : deux devoirs differents peuvent porter le meme → on garde les deux */
       res.push(x);
       plus.push(Object.assign({}, y, { id: _fuNouvelId(k) }));
-    } else res.push(y);
+    } else res.push(k === 'sk_decks' ? _fuPaquet(y, x) : y);
   });
   L.forEach(function(x) { if (!vus[x.id] && b[x.id] !== _fuEmpreinteItem(k, x)) plus.push(x); });   /* sinon : supprime ailleurs */
   res = FUSION_LISTES[k] === 'debut' ? plus.concat(res) : res.concat(plus);

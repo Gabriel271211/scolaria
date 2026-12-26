@@ -7,6 +7,16 @@
 /* ══ CHAT IA ══ */
 var chatHistory = [];
 var _chatBusy = false;   /* une reponse est en cours : pas de 2e envoi en parallele (quota Groq) */
+/* Numero de la conversation affichee : « Nouveau chat » l'augmente. Une reponse demandee dans une
+   ancienne conversation est ignoree (sinon elle revenait en cachette dans le nouveau chat). */
+var _chatConv = 0;
+/* Envoi rate : on rend a l'eleve le texte qu'il avait tape (sauf s'il a deja commence autre chose) */
+function chatRendreTexte(text) {
+  var input = document.getElementById('chat-input');
+  if (!input || !text || input.value.trim()) return;
+  input.value = text;
+  autoResize(input);
+}
 
 /* Historique envoye a l'IA : les derniers messages dans un budget de ~6 000 caracteres
    (~1 700 jetons). Sans limite, quelques longues reponses suffisent a depasser la limite
@@ -29,6 +39,7 @@ function chatEnBas(msgs) { return msgs.scrollHeight - msgs.scrollTop - msgs.clie
 function newChat() {
   /* une interrogation en cours est abandonnee (sinon le prochain message serait pris pour une reponse) */
   if (_cq) { _cq = null; cqSetInput(false); }
+  _chatConv++; _chatBusy = false; _cqPrep = false;
   chatHistory = [];
   saveChatLS();
   _histCurrentId = null;
@@ -75,7 +86,9 @@ async function chatPhoto(e) {
   /* photo reduite (2000 px) : une photo de telephone brute depasse la limite d'image de Groq (4 Mo) */
   var dataUrl = await imageReduiteP(f);
   if (!dataUrl) { toast('Impossible de lire cette image'); return; }
+  if (_chatBusy) return;
   _chatBusy = true;
+  var conv = _chatConv;
   try {
     var input = document.getElementById('chat-input');
     var question = input ? input.value.trim() : '';
@@ -104,6 +117,7 @@ async function chatPhoto(e) {
           { type: 'text', text: prompt }
         ]}
       ], 1800);
+      if (conv !== _chatConv) return;
       thinking.classList.remove('thinking');
       thinking.style.maxWidth = '100%';
       thinking.innerHTML = mdToHtml(reply);
@@ -114,10 +128,12 @@ async function chatPhoto(e) {
       updateHomeStats();
       if (msgs) msgs.scrollTop = msgs.scrollHeight;
     } catch(err) {
+      if (conv !== _chatConv) return;
       thinking.classList.remove('thinking');
-      thinking.textContent = 'Erreur : ' + String(err.message).slice(0, 120);
+      thinking.textContent = 'Erreur : ' + String(err.message).slice(0, 160);
+      chatRendreTexte(question);
     }
-  } finally { _chatBusy = false; }
+  } finally { if (conv === _chatConv) _chatBusy = false; }
 }
 
 /* ══ RACCOURCIS REPLIABLES ══ */
@@ -150,15 +166,26 @@ function mdToHtml(text) {
 
   function inlineFmt(s) {
     s = s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    /* le code est mis de cote : ses * et ses _ ne sont pas de la mise en forme */
+    var codes = [];
+    s = s.replace(/`([^`]+)`/g, function(m, c) { codes.push(c); return '\uE000' + (codes.length - 1) + '\uE001'; });
     s = s.replace(/\*\*\*(.+?)\*\*\*/g,'<strong><em>$1</em></strong>');
     s = s.replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>');
-    s = s.replace(/\*(.+?)\*/g,'<em>$1</em>');
-    s = s.replace(/`([^`]+)`/g,'<code>$1</code>');
-    return s;
+    /* italique seulement autour d'un mot : 2*3*4 et a * b * c sont des multiplications */
+    s = s.replace(/(^|[^\w*)])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\w*(])/g,'$1<em>$2</em>');
+    return s.replace(/\uE000(\d+)\uE001/g, function(m, k) { return '<code>' + codes[k] + '</code>'; });
   }
   function closeList() {
     if (inUl) { out += '</ul>'; inUl = false; }
     if (inOl) { out += '</ol>'; inOl = false; }
+  }
+  /* ligne vide au milieu d'une liste « aeree » : la liste continue si la ligne suivante est du meme type */
+  function listeContinue(i) {
+    while (++i < lines.length) {
+      var t = lines[i].trim();
+      if (t) return inOl ? /^\d+[.)] /.test(t) : inUl ? /^[-*•▸] /.test(t) : false;
+    }
+    return false;
   }
   function closeTable() {
     if (inTable) { out += '</table>'; inTable = false; tableFirst = true; }
@@ -167,6 +194,14 @@ function mdToHtml(text) {
   for (var i = 0; i < lines.length; i++) {
     var line = lines[i];
     var trimmed = line.trim();
+
+    if (/^```/.test(trimmed)) {
+      closeList(); closeTable();
+      var code = [];
+      while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+      out += '<pre><code>' + esc(code.join('\n')) + '</code></pre>';
+      continue;
+    }
 
     if (/^\|.+\|$/.test(trimmed)) {
       if (/^\|[\s:\-|]+\|$/.test(trimmed)) { tableFirst = false; continue; }
@@ -187,16 +222,19 @@ function mdToHtml(text) {
     if (/^### /.test(trimmed))     { closeList(); out += '<h3>' + inlineFmt(trimmed.slice(4)) + '</h3>'; continue; }
     if (/^#### /.test(trimmed))    { closeList(); out += '<h4>' + inlineFmt(trimmed.slice(5)) + '</h4>'; continue; }
 
-    if (/^[-*] /.test(trimmed)) {
+    if (/^[-*•▸] /.test(trimmed)) {
       if (!inUl) { closeList(); out += '<ul>'; inUl = true; }
       out += '<li>' + inlineFmt(trimmed.slice(2)) + '</li>';
       continue;
     }
-    if (/^\d+\. /.test(trimmed)) {
-      if (!inOl) { closeList(); out += '<ol>'; inOl = true; }
-      out += '<li>' + inlineFmt(trimmed.replace(/^\d+\. /,'')) + '</li>';
+    if (/^\d+[.)] /.test(trimmed)) {
+      /* liste reprise apres un paragraphe ou des puces : on garde le vrai numero */
+      var num = parseInt(trimmed, 10);
+      if (!inOl) { closeList(); out += num > 1 ? '<ol start="' + num + '">' : '<ol>'; inOl = true; }
+      out += '<li>' + inlineFmt(trimmed.replace(/^\d+[.)] /,'')) + '</li>';
       continue;
     }
+    if (trimmed === '' && listeContinue(i)) continue;
     closeList();
 
     if (/^---+$/.test(trimmed)) { out += '<hr>'; continue; }
@@ -388,6 +426,7 @@ var CQ_DEMANDE = /interroge[sz]?[- ]?moi|m.interroger|interro sur|interrogation 
 
 var _cq = null;       /* interro en cours : { sujet, qs, i, score, ratees, attente, el } */
 var _cqLast = null;   /* derniere interro (pour « Nouvelles questions ») */
+var _cqPrep = false;  /* questions en preparation : un 2e appui ne relance pas l'IA */
 
 function cqBubble(html, el) {
   var msgs = document.getElementById('chat-msgs');
@@ -427,7 +466,11 @@ function cqParse(text) {
   });
 }
 
+/* Renvoie false si les questions n'ont pas pu etre preparees */
 async function cqStart(args, el, demande) {
+  if (_cqPrep) { el.remove(); toast('Attends, je prépare tes questions…'); return true; }
+  _cqPrep = true;
+  var conv = _chatConv;
   args = args || {};
   var sujet = String(args.sujet || '').trim() || demande;
   var nb = Math.max(3, Math.min(10, parseInt(args.nb_questions, 10) || 5));
@@ -445,9 +488,10 @@ async function cqStart(args, el, demande) {
     'ou, pour une question ouverte :\nQ: question\nR: réponse attendue (courte ; si plusieurs réponses sont justes, donnes-en 2 ou 3 séparées par « ; »)';
   try {
     var txt = await callGroq([{ role: 'system', content: SCOLARIA_SYSTEM }, { role: 'user', content: prompt }], 1600, { niveau: 'revision' });
+    if (conv !== _chatConv) return true;   /* « Nouveau chat » entre-temps */
     var qs = cqParse(txt).slice(0, nb);
     if (qs.length < 2) throw new Error('Je n\'ai pas réussi à préparer les questions, réessaie.');
-    _cq = { sujet: sujet, qs: qs, i: 0, score: 0, ratees: [], attente: false, el: null };
+    _cq = { sujet: sujet, qs: qs, i: 0, score: 0, ratees: [], nonCorrigees: 0, attente: false, el: null };
     _cqLast = { sujet: sujet, nb_questions: nb, format: format };
     cqBubble('<div class="cq-intro"><b>Interrogation : ' + esc(sujet) + '</b>' + qs.length +
       ' questions. Touche la bonne lettre pour les QCM, sinon écris ta réponse en bas. Écris « stop » pour arrêter.</div>', el);
@@ -457,10 +501,13 @@ async function cqStart(args, el, demande) {
     saveChatLS();
     cqSetInput(true);
     cqAsk();
+    return true;
   } catch(e) {
+    if (conv !== _chatConv) return true;
     el.className = 'msg msg-ai';
     el.textContent = 'Erreur : ' + e.message;
-  }
+    return false;
+  } finally { if (conv === _chatConv) _cqPrep = false; }
 }
 
 function cqAsk() {
@@ -488,7 +535,7 @@ function cqCorrigerIA(q, rep) { return corrigerReponse(q.q, q.a, rep, q.opts); }
 async function cqChoix(btn, k) {
   if (!_cq || !_cq.attente || !_cq.el || !_cq.el.contains(btn)) return;
   _cq.attente = false;
-  var q = _cq.qs[_cq.i];
+  var c = _cq, q = c.qs[c.i];
   var boutons = _cq.el.querySelectorAll('.cq-opt');
   Array.prototype.forEach.call(boutons, function(b, j) {
     b.disabled = true;
@@ -500,15 +547,17 @@ async function cqChoix(btn, k) {
   var fb = cqBubble('<div class="cq-wait">Correction…</div>');
   var expl = '';
   try { expl = (await cqCorrigerIA(q, cqLettre(k) + ') ' + q.opts[k])).expl; } catch(e) {}
-  cqCorrection(fb, false, q, cqLettre(k), expl);
+  if (_cq === c) cqCorrection(fb, false, q, cqLettre(k), expl);   /* sinon : arretee ou remplacee pendant la correction */
 }
 
+/* Ordre d'arret : le mot SEUL (« stop », « arrête l'interro »). « Fin de la guerre froide » est une reponse. */
+var CQ_STOP = /^(?:(?:stop|fin|quitter|(?:j.|on )?arr[eê]te[rz]?)(?: (?:l.|le |cette |d.)?(?:interro(?:gation)?|quiz|qcm))?|stop,? arr[eê]te)(?:,? (?:stp|svp|merci))?\s*[.!]*$/i;
 /* Reponse ecrite dans la barre du chat */
 async function cqRepondreTexte(text) {
   addMsg(text, 'user');
-  if (/^(stop|fin|quitter|arr[eê]te|arr[eê]ter|j.arr[eê]te)\b/i.test(text.trim())) { cqStop(); return; }
+  if (CQ_STOP.test(text.trim())) { cqStop(); return; }
   _cq.attente = false;
-  var q = _cq.qs[_cq.i];
+  var cq = _cq, q = cq.qs[cq.i];
   /* QCM : une lettre seule suffit */
   var lt = q.opts.length ? text.trim().match(/^([A-Da-d])\s*[).]?$/) : null;
   if (lt) {
@@ -524,9 +573,9 @@ async function cqRepondreTexte(text) {
   var fb = cqBubble('<div class="cq-wait">Correction…</div>');
   try {
     var c = await cqCorrigerIA(q, text);
-    cqCorrection(fb, c.ok, q, text, c.expl);
+    if (_cq === cq) cqCorrection(fb, c.ok, q, text, c.expl);
   } catch(e) {
-    cqCorrection(fb, null, q, text, 'Je n\'ai pas pu corriger (' + e.message + ').');
+    if (_cq === cq) cqCorrection(fb, null, q, text, 'Je n\'ai pas pu corriger (' + e.message + ').');
   }
 }
 
@@ -534,6 +583,7 @@ async function cqRepondreTexte(text) {
 function cqCorrection(el, ok, q, rep, expl) {
   if (!_cq) return;
   if (ok === true) _cq.score++;
+  if (ok === null) _cq.nonCorrigees++;
   if (ok === false) _cq.ratees.push({ q: q.q, rep: rep, a: q.a, qcm: q.opts.length > 0 });
   var titre = ok === true ? '✅ Bonne réponse !' : ok === false ? '❌ Pas tout à fait' : '⚠️ Correction indisponible';
   /* question ouverte : la reponse prevue n'est qu'un exemple parmi d'autres bonnes reponses */
@@ -543,8 +593,9 @@ function cqCorrection(el, ok, q, rep, expl) {
   el = cqBubble(html, el);
   el.classList.add('cq-fb', ok === true ? 'ok' : 'ko');
   _cq.i++;
+  var c = _cq;
   setTimeout(function() {
-    if (!_cq) return;
+    if (_cq !== c) return;
     if (_cq.i >= _cq.qs.length) cqFin(); else cqAsk();
   }, ok === true ? 500 : 900);
 }
@@ -552,12 +603,13 @@ function cqCorrection(el, ok, q, rep, expl) {
 function cqFin() {
   var c = _cq; _cq = null;
   cqSetInput(false);
-  var n = c.i;   /* questions vraiment posees (moins si arret) */
-  if (!n) { cqBubble('Interrogation arrêtée.'); return; }
+  var n = c.i - c.nonCorrigees;   /* questions posees ET corrigees (une panne de l'IA ne fait pas baisser le score) */
+  if (!n) { cqBubble(c.i ? 'Interrogation terminée : je n\'ai pas pu corriger tes réponses, donc pas de score.' : 'Interrogation arrêtée.'); return; }
   var pct = Math.round(c.score / n * 100);
   var mot = pct === 100 ? 'Parfait, tu maîtrises !' : pct >= 70 ? 'Très bien ! Revois juste les points ratés.'
     : pct >= 40 ? 'C\'est un début : revois les points ratés.' : 'Pas de panique : relis ton cours puis recommence.';
-  var h = '<div class="cq-end"><div class="cq-score">' + c.score + '/' + n + '</div><div class="cq-end-t">' + mot + '</div>';
+  var h = '<div class="cq-end"><div class="cq-score">' + c.score + '/' + n + '</div><div class="cq-end-t">' + mot + '</div>' +
+    (c.nonCorrigees ? '<div class="cq-hint">' + (c.nonCorrigees > 1 ? c.nonCorrigees + ' réponses n\'ont pas pu être corrigées : elles ne comptent pas.' : '1 réponse n\'a pas pu être corrigée : elle ne compte pas.') + '</div>' : '');
   if (c.ratees.length) {
     h += '<div class="cq-sec">À revoir</div>' + c.ratees.map(function(r) {
       return '<div class="cq-err"><div>' + esc(r.q) + '</div><span>' + (r.qcm ? '' : 'Ex. : ') + esc(r.a) + '</span></div>';
@@ -590,7 +642,7 @@ function cqStop() {
   cqFin();
 }
 function cqRefaire() {
-  if (_cq || !_cqLast) return;
+  if (_cq || _cqPrep || _chatBusy || !_cqLast) return;
   var el = addMsg('', 'ai thinking');
   cqStart(_cqLast, el, 'Interroge-moi encore sur ' + _cqLast.sujet);
 }
@@ -639,10 +691,12 @@ async function sendChat() {
     return;
   }
   if (_chatBusy) { toast('Attends la fin de la réponse…'); return; }
+  if (_cqPrep) { toast('Attends, je prépare tes questions…'); return; }
   _chatBusy = true;
-  try { await _sendChat(input, text); } finally { _chatBusy = false; }
+  var conv = _chatConv;
+  try { await _sendChat(input, text, conv); } finally { if (conv === _chatConv) _chatBusy = false; }
 }
-async function _sendChat(input, text) {
+async function _sendChat(input, text, conv) {
   input.value = '';
   autoResize(input);
   markActivity();
@@ -655,12 +709,13 @@ async function _sendChat(input, text) {
   /* ── Question avec recherche internet ── */
   if (_webMode) {
     setWebMode(false);
-    webCount();
     try {
       var wMsgs = [{ role: 'system', content: SCOLARIA_SYSTEM }];
       chatHistIA(6).forEach(function(h){ wMsgs.push(h); });
       wMsgs.push({ role: 'user', content: text });
       var w = await callGroqWeb(wMsgs);
+      webCount();   /* seulement les recherches reussies */
+      if (conv !== _chatConv) return;
       thinking.classList.remove('thinking');
       thinking.style.maxWidth = '100%';
       thinking.innerHTML = '<div class="chat-web-tag">🌐 Recherche internet</div>' + mdToHtml(w.text) + webSourcesHtml(w.sources);
@@ -670,8 +725,10 @@ async function _sendChat(input, text) {
       saveChatLS();
       updateHomeStats();
     } catch(e) {
+      if (conv !== _chatConv) return;
       thinking.textContent = 'Erreur : ' + e.message;
       thinking.classList.remove('thinking');
+      if (!input.value.trim()) { chatRendreTexte(text); setWebMode(true); }
     }
     msgs.scrollTop = msgs.scrollHeight;
     return;
@@ -694,14 +751,16 @@ async function _sendChat(input, text) {
       var gotText = false;
       var forcer = CQ_DEMANDE.test(text);
       var out = await callGroqStream(sMsgs, function(full){
+        if (conv !== _chatConv) return;
         if (!gotText) { gotText = true; thinking.classList.remove('thinking'); thinking.style.maxWidth = '100%'; }
         var enBas = chatEnBas(msgs);
         thinking.innerHTML = mdToHtml(full);
         if (enBas) msgs.scrollTop = msgs.scrollHeight;
       }, undefined, { tools: CHAT_TOOLS, toolChoice: forcer ? { type: 'function', function: { name: 'lancer_interrogation' } } : 'auto' });
+      if (conv !== _chatConv) return;
       /* L'IA a decide d'utiliser l'outil d'interrogation */
       var tool = out.toolCalls.filter(function(c){ return c.name === 'lancer_interrogation'; })[0];
-      if (tool) { await cqStart(tool.args, thinking, text); return; }
+      if (tool) { if (!(await cqStart(tool.args, thinking, text))) chatRendreTexte(text); return; }
       reply = out.text;
       chatHistory.push({ role: 'user', content: text });
       chatHistory.push({ role: 'assistant', content: reply });
@@ -709,7 +768,8 @@ async function _sendChat(input, text) {
       saveChatLS();
       updateHomeStats();
       var enBas2 = chatEnBas(msgs);
-      thinking.innerHTML = mdToHtml(reply);
+      if (reply.indexOf('##FICHE##') !== -1) chatAfficherReponse(thinking, reply, text);
+      else thinking.innerHTML = mdToHtml(reply);
       if (enBas2) msgs.scrollTop = msgs.scrollHeight;
       return;
     }
@@ -719,6 +779,7 @@ async function _sendChat(input, text) {
     chatHistIA(12).forEach(function(h){ groqMsgs.push(h); });
     groqMsgs.push({ role: 'user', content: text });
     reply = await callGroq(groqMsgs, undefined, { niveau: 'revision' });
+    if (conv !== _chatConv) return;
 
     chatHistory.push({ role: 'user', content: text });
     chatHistory.push({ role: 'assistant', content: reply });
@@ -726,53 +787,87 @@ async function _sendChat(input, text) {
     saveChatLS();
     updateHomeStats();
 
-    var detectedType = detectChatType(reply);
-    if (detectedType) {
-      var chatTopic = extractChatTopic(text);
-      var chatLabels = { fiche: 'Fiche', flashcards: 'Flashcards', quiz: 'Interrogation', resume: 'Résumé' };
-      var chatLabel = chatLabels[detectedType] || 'Résultat';
-      window._revLastReply = reply;
-      window._revLastLabel = chatLabel;
-      window._revLastTopic = chatTopic;
-      window._revLastType  = detectedType;
-      addToHist(detectedType, chatTopic, chatLabel, reply);
-      renderFavs();
-      if (detectedType === 'flashcards') {
-        var chatCards = parseFlashCards(reply, 20);
-        if (chatCards.length > 0) saveRevDeck(chatTopic, chatCards);
-      }
-      var isChatFav = (function(){ var h=loadHist(); for(var i=0;i<h.length;i++){if(h[i].id===_histCurrentId)return h[i].fav;} return false; })();
-      var cff = isChatFav ? '#f59e0b' : 'none';
-      var cfs = isChatFav ? '#f59e0b' : 'var(--mu)';
-      var chatIcos = { fiche: '<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/>', flashcards: '<rect x="4" y="6" width="16" height="12" rx="2"/><rect x="2" y="4" width="16" height="12" rx="2"/>', quiz: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>' };
-      var chatIco = chatIcos[detectedType] || chatIcos.fiche;
-      thinking.className = 'msg msg-ai';
-      thinking.style.maxWidth = '100%';
-      thinking.style.padding = '8px';
-      thinking.innerHTML =
-        '<div class="rev-result-preview" onclick="openRevFullscreen()" style="margin:0">' +
-          '<div class="rev-result-preview-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + chatIco + '</svg></div>' +
-          '<div class="rev-result-preview-info">' +
-            '<div class="rev-result-preview-name">' + chatLabel + ' prête !</div>' +
-            '<div class="rev-result-preview-sub">' + esc(chatTopic) + '</div>' +
-          '</div>' +
-          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--mu)" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>' +
-        '</div>' +
-        '<div style="display:flex;gap:8px;margin-top:8px">' +
-          '<button onclick="openRevFullscreen()" style="flex:1;padding:11px;border:none;border-radius:12px;background:var(--accent);color:#fff;font-size:13px;font-weight:800;font-family:var(--fb);cursor:pointer">Voir</button>' +
-          '<button id="chat-fav-btn" onclick="toggleFavChat()" style="width:44px;height:44px;border-radius:12px;border:1.5px solid var(--bord);background:var(--bg);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;-webkit-tap-highlight-color:transparent">' +
-            '<svg id="chat-fav-ico" viewBox="0 0 24 24" width="18" height="18" fill="' + cff + '" stroke="' + cfs + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' +
-          '</button>' +
-        '</div>';
-    } else {
-      thinking.innerHTML = mdToHtml(reply);
-      thinking.classList.remove('thinking');
-    }
+    chatAfficherReponse(thinking, reply, text);
   } catch(e) {
+    if (conv !== _chatConv) return;
     thinking.textContent = 'Erreur : ' + e.message;
     thinking.classList.remove('thinking');
+    chatRendreTexte(text);
   }
   msgs.scrollTop = msgs.scrollHeight;
+}
+
+/* ── Cartes fiche / flashcards du chat ──
+   Chaque carte garde SON contenu (el._carte) : avant, toutes ouvraient la derniere fiche.
+   Le type et le sujet sont aussi notes dans chatHistory pour refaire la carte au rechargement. */
+var CARTE_LABELS = { fiche: 'Fiche', flashcards: 'Flashcards' };
+function chatAfficherReponse(el, reply, demande) {
+  var type = detectChatType(reply);
+  if (!type) { el.innerHTML = mdToHtml(reply); el.classList.remove('thinking'); return; }
+  var c = { type: type, topic: extractChatTopic(demande), reply: reply };
+  addToHist(type, c.topic, CARTE_LABELS[type], reply);
+  renderFavs();
+  if (type === 'flashcards') {
+    var cards = parseFlashCards(reply, 20);
+    if (cards.length > 0) saveRevDeck(c.topic, cards);
+  }
+  var der = chatHistory[chatHistory.length - 1];
+  if (der && der.role === 'assistant') { der.carte = { type: type, topic: c.topic }; saveChatLS(); }
+  chatCarte(el, c);
+}
+/* Message garde sur le telephone -> sa carte (null si c'est un message normal) */
+function chatCarteDe(m) {
+  var t = String(m.content || '');
+  if (m.role !== 'assistant') return null;
+  if (m.carte && CARTE_LABELS[m.carte.type]) return { type: m.carte.type, topic: String(m.carte.topic || ''), reply: t };
+  /* fiches enregistrees avant cette version */
+  if (t.indexOf('##FICHE##') !== -1) return { type: 'fiche', topic: ((t.match(/^TITRE:([^\n]+)/im) || [])[1] || 'Fiche').trim(), reply: t };
+  return null;
+}
+function chatCarteHist(c) {
+  return loadHist().filter(function(h) { return h.type === c.type && h.content === c.reply; })[0] || null;
+}
+function chatCarte(el, c) {
+  var icos = { fiche: '<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/>',
+    flashcards: '<rect x="4" y="6" width="16" height="12" rx="2"/><rect x="2" y="4" width="16" height="12" rx="2"/>' };
+  var h = chatCarteHist(c), fav = !!(h && h.fav);
+  el._carte = c;
+  el.className = 'msg msg-ai';
+  el.style.maxWidth = '100%';
+  el.style.padding = '8px';
+  el.innerHTML =
+    '<div class="rev-result-preview" onclick="chatCarteOuvrir(this)" style="margin:0">' +
+      '<div class="rev-result-preview-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + icos[c.type] + '</svg></div>' +
+      '<div class="rev-result-preview-info">' +
+        '<div class="rev-result-preview-name">' + CARTE_LABELS[c.type] + ' prête !</div>' +
+        '<div class="rev-result-preview-sub">' + esc(c.topic) + '</div>' +
+      '</div>' +
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--mu)" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>' +
+    '</div>' +
+    '<div style="display:flex;gap:8px;margin-top:8px">' +
+      '<button onclick="chatCarteOuvrir(this)" style="flex:1;padding:11px;border:none;border-radius:12px;background:var(--accent);color:#fff;font-size:13px;font-weight:800;font-family:var(--fb);cursor:pointer">Voir</button>' +
+      '<button class="chat-carte-fav" onclick="chatCarteFav(this)" aria-label="Favori" style="width:44px;height:44px;border-radius:12px;border:1.5px solid var(--bord);background:var(--bg);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;-webkit-tap-highlight-color:transparent">' +
+        '<svg viewBox="0 0 24 24" width="18" height="18" fill="' + (fav ? '#f59e0b' : 'none') + '" stroke="' + (fav ? '#f59e0b' : 'var(--mu)') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' +
+      '</button>' +
+    '</div>';
+}
+function chatCarteOuvrir(btn) {
+  var c = btn.closest('.msg')._carte, h = chatCarteHist(c);
+  window._revLastReply = c.reply;
+  window._revLastLabel = CARTE_LABELS[c.type];
+  window._revLastTopic = c.topic;
+  window._revLastType = c.type;
+  _histCurrentId = h ? h.id : null;
+  openRevFullscreen();
+}
+function chatCarteFav(btn) {
+  var c = btn.closest('.msg')._carte;
+  /* sortie de l'historique entre-temps : on l'y remet pour pouvoir la garder en favori */
+  if (!chatCarteHist(c)) addToHist(c.type, c.topic, CARTE_LABELS[c.type], c.reply);
+  toggleFav(chatCarteHist(c).id);
+  var h = chatCarteHist(c), ico = btn.querySelector('svg');
+  ico.setAttribute('fill', h && h.fav ? '#f59e0b' : 'none');
+  ico.setAttribute('stroke', h && h.fav ? '#f59e0b' : 'var(--mu)');
 }
 
 function detectChatType(reply) {
@@ -807,4 +902,3 @@ function extractChatTopic(text) {
   return text.substring(0, 50).trim();
 }
 
-function toggleFavChat() { if (_histCurrentId) toggleFav(_histCurrentId, 'chat-fav-ico'); }

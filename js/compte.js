@@ -118,8 +118,15 @@ function _supaErrMsg(msg) {
   if (msg.indexOf('User not found') !== -1) return 'Aucun compte avec cet email.';
   if (msg.indexOf('invalid email') !== -1 || msg.indexOf('Invalid email') !== -1) return 'Adresse email invalide.';
   if (msg.indexOf('Too many') !== -1 || msg.indexOf('rate limit') !== -1) return 'Trop de tentatives. Réessaie dans quelques minutes.';
-  if (msg.indexOf('network') !== -1 || msg.indexOf('fetch') !== -1) return 'Erreur réseau. Vérifie ta connexion.';
-  return msg;
+  if (/network|fetch/i.test(msg)) return 'Erreur réseau. Vérifie ta connexion.';
+  if (/different from the old/i.test(msg)) return 'Choisis un mot de passe différent de l\'ancien.';
+  if (/weak|easy to guess|should contain/i.test(msg)) return 'Mot de passe trop facile à deviner : choisis-en un plus long, avec des chiffres.';
+  if (/not confirmed/i.test(msg)) return 'Confirme d\'abord ton adresse avec le lien reçu par email.';
+  if (/validate email|email address/i.test(msg)) return 'Adresse email invalide.';
+  if (/security purposes/i.test(msg)) return 'Trop de tentatives. Réessaie dans une minute.';
+  if (/reauthentication|session|jwt|token/i.test(msg)) return 'Ta session a expiré : déconnecte-toi puis reconnecte-toi.';
+  console.warn('Supabase :', msg);   /* detail technique : pour nous, pas pour l'eleve */
+  return 'Une erreur est survenue. Réessaie dans un instant.';
 }
 
 /* ── Helpers UI ── */

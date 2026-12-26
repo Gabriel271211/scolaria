@@ -186,7 +186,7 @@ function loadChatLS() {
       div.className = 'msg msg-' + (m.role === 'user' ? 'user' : 'ai');
       var carte = chatCarteDe(m);
       if (carte) chatCarte(div, carte);
-      else div.innerHTML = m.role === 'user' ? esc(m.content) : mdToHtml(m.content);
+      else div.innerHTML = m.role === 'user' ? esc(m.content) : chatMd(m.content);
       if (msgs) msgs.appendChild(div);
     });
     if (msgs) msgs.scrollTop = msgs.scrollHeight;

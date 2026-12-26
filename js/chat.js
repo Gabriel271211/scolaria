@@ -163,7 +163,7 @@ function resetShortcuts() {
    que les formules soient nettoyees contiennent encore du LaTeX. */
 function chatMd(text) { return mdToHtml(_cleanMath(String(text || '')), true); }
 
-/* indices : u_x et u_(n+1) affiches avec un vrai indice (chat seulement) */
+/* indices : vrais indices (u_x, u_(n+1)) et fleches des vecteurs (chat seulement) */
 function mdToHtml(text, indices) {
   var lines = text.split('\n');
   var out = '';
@@ -174,7 +174,9 @@ function mdToHtml(text, indices) {
     /* le code est mis de cote : ses * et ses _ ne sont pas de la mise en forme */
     var codes = [];
     s = s.replace(/`([^`]+)`/g, function(m, c) { codes.push(c); return '\uE000' + (codes.length - 1) + '\uE001'; });
-    if (indices) s = s.replace(/(^|[^A-Za-z0-9_])(\d*[A-Za-z]\u20D7?)_(?:([A-Za-z])|\(([^()<>&;]{1,12})\))(?![A-Za-z0-9_])/g, '$1$2<sub>$3$4</sub>');
+    if (indices) s = s.replace(/(^|[^A-Za-z0-9_])(\d*[A-Za-z]\u20D7?)_(?:([A-Za-z])|\(([^()<>&;]{1,12})\))(?![A-Za-z0-9_])/g, '$1$2<sub>$3$4</sub>')
+      /* fleche dessinee en CSS : le caractere combinant s'affiche en petit carre sans la bonne police */
+      .replace(/((?:[A-Z]{1,2}|[a-z]|0)[₀-₉]*'?)\u20D7/g, '<span class="vecteur">$1</span>');
     s = s.replace(/\*\*\*(.+?)\*\*\*/g,'<strong><em>$1</em></strong>');
     s = s.replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>');
     /* italique seulement autour d'un mot : 2*3*4 et a * b * c sont des multiplications */

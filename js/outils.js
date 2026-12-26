@@ -480,6 +480,8 @@ var vqSpeech=null, vqListening=false, vqManualStop=false, vqCurrentAnswer='';
 var vqSujet='';      /* garde pour « Rejouer » et « Réessayer » */
 var vqNotees=0;      /* questions corrigees ou passees (une panne de l'IA ne compte pas) */
 var vqFait=false;    /* question deja envoyee : plus de micro ni de 2e envoi */
+var vqSilences=0;    /* ecoutes de suite sans un mot : au bout de 2, on arrete et on le dit */
+var vqMinuteur=null; /* micro qui ne demarre pas ou reste muet, sans aucune erreur (navigateur integre a une autre app) */
 var vqGen=0;         /* change a chaque ouverture, quiz ou fermeture : une reponse en retard est ignoree */
 
 function openVocalQuiz() {
@@ -569,7 +571,9 @@ function renderVQCard() {
 function toggleVocalAnswer() {
   if (vqFait) return;
   if (vqListening) { stopVocalListening(); return; }
-  vqCurrentAnswer=''; vqManualStop=false;
+  vqCurrentAnswer=''; vqManualStop=false; vqSilences=0;
+  try{ if(vqSpeech) vqSpeech.abort(); }catch(e){}   /* 2e appui pendant un demarrage bloque */
+  _vqTexte('vq-transcript','🎤 Le micro démarre… Si une demande s\'affiche, touche Autoriser.');
   startVocalListening();
 }
 function _vqTexte(id, txt) { var e=document.getElementById(id); if(e) e.textContent=txt; }
@@ -577,14 +581,19 @@ function _vqTexte(id, txt) { var e=document.getElementById(id); if(e) e.textCont
 function _vqChamp(txt) { var e=document.getElementById('vq-ecrire'); if(e) e.value=txt; }
 var VQ_ECRIS=' En attendant, écris ta réponse ci-dessous.';
 var VQ_ERREURS={
-  'not-allowed':'🎤 Le micro est bloqué. Pour l\'autoriser : dans Chrome, touche l\'icône à gauche de l\'adresse, puis Autorisations > Micro.',
+  'not-allowed':'🎤 Le micro est bloqué. Pour l\'autoriser : dans Chrome, touche l\'icône à gauche de l\'adresse, puis Autorisations > Micro. S\'il est déjà autorisé, vérifie que Chrome a accès au micro dans les réglages de ton appareil.',
+  'service-not-allowed':'🎤 La dictée n\'est pas disponible ici. Ouvre ScolarIA dans Chrome.',
+  'aborted':'🎤 Le micro s\'est arrêté. Il est peut-être utilisé par une autre app.',
+  'no-speech':'🎤 Je n\'entends rien. Rapproche-toi du micro et réessaie.',
+  'bloque':'🎤 Le micro ne démarre pas. Si une demande s\'affiche, touche Autoriser. Sinon, ouvre ScolarIA dans Chrome.',
   'audio-capture':'🎤 Aucun micro trouvé.',
   'network':'🎤 La dictée a besoin d\'internet.'
 };
 function vqErreurMicro(code) {
+  clearTimeout(vqMinuteur);
   vqManualStop=true; vqListening=false;
   var mb=document.getElementById('vq-mic-btn'); if(mb) mb.classList.remove('listening');
-  _vqTexte('vq-transcript',(VQ_ERREURS[code==='service-not-allowed'?'not-allowed':code]||'🎤 Le micro ne marche pas ici.')+VQ_ECRIS);
+  _vqTexte('vq-transcript',(VQ_ERREURS[code]||'🎤 Le micro ne marche pas ici.')+VQ_ECRIS);
 }
 function startVocalListening() {
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -594,15 +603,21 @@ function startVocalListening() {
   var perime=function(){ return gen!==vqGen || idx!==vqIdx || vqFait || sp!==vqSpeech; };
   vqSpeech = sp;
   sp.lang='fr-FR'; sp.continuous=false; sp.interimResults=true;
-  var segFinal='';
+  var segFinal='', entendu=false;
+  /* 5 s sans demarrer : on previent, sans rien couper (l'eleve lit peut-etre la demande d'acces) */
+  clearTimeout(vqMinuteur);
+  vqMinuteur=setTimeout(function(){ if(!perime()&&!vqManualStop) _vqTexte('vq-transcript',VQ_ERREURS.bloque+VQ_ECRIS); },5000);
   sp.onstart = function() {
-    if(perime()) return;
+    if(perime()||vqManualStop) return;
+    clearTimeout(vqMinuteur);
+    vqMinuteur=setTimeout(function(){ if(perime()||entendu||vqManualStop) return; vqErreurMicro('no-speech'); try{sp.abort();}catch(e){} },12000);
     vqListening=true; segFinal='';
     var mb=document.getElementById('vq-mic-btn'); if(mb) mb.classList.add('listening');
     _vqTexte('vq-transcript','🎤 Parle... (reclique pour arrêter)');
   };
   sp.onresult = function(e) {
     if(perime()) return;
+    entendu=true; vqSilences=0;
     var interim='', final='';
     for(var i=e.resultIndex;i<e.results.length;i++){
       if(e.results[i].isFinal) final+=e.results[i][0].transcript;
@@ -613,9 +628,15 @@ function startVocalListening() {
   };
   sp.onend = function() {
     if(perime()) return;
+    clearTimeout(vqMinuteur);
     if(segFinal) {
       vqCurrentAnswer=(vqCurrentAnswer+(vqCurrentAnswer?' ':'')+segFinal).trim();
       _vqChamp(vqCurrentAnswer);
+    }
+    if(!vqManualStop && !vqListening) { vqErreurMicro(''); return; }   /* arrete sans avoir demarre ni donne d'erreur */
+    if(!vqManualStop && !entendu && ++vqSilences>=2) {
+      if(!vqCurrentAnswer) { vqErreurMicro('no-speech'); return; }
+      vqManualStop=true;
     }
     if(!vqManualStop && vqListening) { setTimeout(function(){if(!vqManualStop&&!perime())startVocalListening();},120); return; }
     vqListening=false;
@@ -623,12 +644,13 @@ function startVocalListening() {
     if(vqCurrentAnswer) _vqTexte('vq-transcript','Vérifie ta réponse, puis envoie-la');
   };
   sp.onerror = function(ev) {
-    if(ev.error==='no-speech'||ev.error==='aborted'||perime()) return;
+    if(ev.error==='no-speech'||vqManualStop||perime()) return;   /* silence : compte dans onend */
     vqErreurMicro(ev.error);
   };
   try{ sp.start(); } catch(e){ vqErreurMicro(''); }
 }
 function stopVocalListening() {
+  clearTimeout(vqMinuteur);
   vqManualStop=true; vqListening=false;
   try{ if(vqSpeech) vqSpeech.stop(); }catch(e){}
   var mb=document.getElementById('vq-mic-btn'); if(mb) mb.classList.remove('listening');

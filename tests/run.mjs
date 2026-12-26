@@ -1461,6 +1461,40 @@ async function testsNavigateur(nav, base) {
     o.sansErreur();
   });
 
+  await test('Quiz vocal : micro muet, bloqué ou interrompu → toujours un message, réponse écrite possible', async () => {
+    /* fausse dictee pilotee par window._srJoue ; les longs delais (5 s, 12 s) sont raccourcis 50 fois */
+    await o.ev('window._SR = window.webkitSpeechRecognition; window._st = window.setTimeout; window.SpeechRecognition = undefined;' +
+      'window.setTimeout = function(f, d) { return _st(f, d >= 5000 ? d / 50 : d); };' +
+      'window._srN = 0; window.webkitSpeechRecognition = function() { this.stop = this.abort = function() {}; this.start = function() { var s = this; _srN++; _st(function() { _srJoue(s); }, 0); }; }; openVocalQuiz(); document.getElementById("vq-topic").value = "Les volcans"; 1');
+    o.ia.push(iaTexte(CARTES(3)));
+    await o.ev('startVQ()');
+    const joue = async (srJoue, ms) => { await o.ev('_srN = 0; _srJoue = ' + srJoue + '; toggleVocalAnswer(); 1'); await pause(ms); return o.ev('document.getElementById("vq-transcript").textContent'); };
+    const muet = 's.onstart(); s.onerror({ error: "no-speech" }); s.onend();';
+    try {
+      let t = await joue('function() {}', 20);
+      vrai(/démarre/.test(t), 'rien au premier appui : ' + t);
+      await pause(200); t = await o.ev('document.getElementById("vq-transcript").textContent');
+      vrai(/ne démarre pas.*Chrome.*écris/.test(t), 'micro qui ne démarre pas : ' + t);
+      await o.capture('quiz-vocal-micro-muet');
+      t = await joue('function(s) { s.onerror({ error: "aborted" }); s.onend(); }', 50);
+      vrai(/autre app.*écris/.test(t), 'interrompu : ' + t);
+      t = await joue('function(s) { s.onend(); }', 50);
+      vrai(/ne marche pas.*écris/.test(t), 'arrêté sans erreur : ' + t);
+      t = await joue('function(s) { ' + muet + ' }', 500);
+      vrai(/entends rien.*écris/.test(t), 'silence : ' + t);
+      egal(await o.ev('_srN'), 2, 'écoutes relancées');
+      t = await joue('function(s) { s.onstart(); }', 400);
+      vrai(/entends rien/.test(t), 'écoute sans aucune nouvelle : ' + t);
+      /* demande d'acces acceptee tard, puis une phrase, puis le silence : la reponse est gardee */
+      t = await joue('function(s) { if (_srN > 1) { ' + muet + ' return; } _st(function() { s.onstart(); s.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: "le magma" }], { isFinal: true })] }); s.onend(); }, 200); }', 900);
+      vrai(/Vérifie ta réponse/.test(t), 'après une phrase : ' + t);
+      egal(await o.ev('document.getElementById("vq-ecrire").value + "|" + document.getElementById("vq-mic-btn").classList.contains("listening")'), 'le magma|false');
+      await o.ev('vqPasser()');
+      egal(await o.ev('getComputedStyle(document.getElementById("vq-next-btn")).display !== "none"'), true, 'Passer');
+    } finally { await o.ev('window.setTimeout = _st; closeVocalQuiz(); window.webkitSpeechRecognition = _SR; 1'); }
+    o.sansErreur();
+  });
+
   await test('IA : le niveau est ajouté partout sauf avec { noNiveau: true }', async () => {
     o.ia.push(iaTexte('a'), iaTexte('b'));
     o.appelsIA = [];

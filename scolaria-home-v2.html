@@ -959,36 +959,37 @@
     <!-- Calculatrice -->
     <div id="calc-panel" style="display:none">
       <div class="calc-screen">
+        <button class="calc-angle" id="calc-angle" onclick="calcAngle()" aria-label="Unité des angles : degrés ou radians">DEG</button>
         <div class="calc-expr" id="calc-expr"></div>
         <div class="calc-result" id="calc-result">0</div>
       </div>
       <div class="calc-row-sci">
-        <button class="cb-sci" onclick="calcSci('Math.sin(')">sin</button>
-        <button class="cb-sci" onclick="calcSci('Math.cos(')">cos</button>
-        <button class="cb-sci" onclick="calcSci('Math.tan(')">tan</button>
-        <button class="cb-sci" onclick="calcSci('Math.sqrt(')">√</button>
-        <button class="cb-sci" onclick="calcSci('**2')">x²</button>
+        <button class="cb-sci" onclick="calcInput('sin(')">sin</button>
+        <button class="cb-sci" onclick="calcInput('cos(')">cos</button>
+        <button class="cb-sci" onclick="calcInput('tan(')">tan</button>
+        <button class="cb-sci" onclick="calcInput('√')">√</button>
+        <button class="cb-sci" onclick="calcInput('²')">x²</button>
       </div>
       <div class="calc-row-sci">
-        <button class="cb-sci" onclick="calcSci('Math.log10(')">log</button>
-        <button class="cb-sci" onclick="calcSci('Math.PI')">π</button>
-        <button class="cb-sci" onclick="calcSci('(')">(</button>
-        <button class="cb-sci" onclick="calcSci(')')">)</button>
-        <button class="cb-sci" onclick="calcSci('%')">%</button>
+        <button class="cb-sci" onclick="calcInput('log(')">log</button>
+        <button class="cb-sci" onclick="calcInput('π')">π</button>
+        <button class="cb-sci" onclick="calcInput('(')">(</button>
+        <button class="cb-sci" onclick="calcInput(')')">)</button>
+        <button class="cb-sci" onclick="calcInput('%')">%</button>
       </div>
       <div class="calc-grid">
         <button class="calc-btn cb-clr" onclick="calcClear()">C</button>
         <button class="calc-btn cb-fn" onclick="calcDel()">⌫</button>
-        <button class="calc-btn cb-op" onclick="calcInput('**')">xⁿ</button>
-        <button class="calc-btn cb-op" onclick="calcInput('/')">÷</button>
+        <button class="calc-btn cb-op" onclick="calcInput('^')">xⁿ</button>
+        <button class="calc-btn cb-op" onclick="calcInput('÷')">÷</button>
         <button class="calc-btn cb-num" onclick="calcInput('7')">7</button>
         <button class="calc-btn cb-num" onclick="calcInput('8')">8</button>
         <button class="calc-btn cb-num" onclick="calcInput('9')">9</button>
-        <button class="calc-btn cb-op" onclick="calcInput('*')">×</button>
+        <button class="calc-btn cb-op" onclick="calcInput('×')">×</button>
         <button class="calc-btn cb-num" onclick="calcInput('4')">4</button>
         <button class="calc-btn cb-num" onclick="calcInput('5')">5</button>
         <button class="calc-btn cb-num" onclick="calcInput('6')">6</button>
-        <button class="calc-btn cb-op" onclick="calcInput('-')">−</button>
+        <button class="calc-btn cb-op" onclick="calcInput('−')">−</button>
         <button class="calc-btn cb-num" onclick="calcInput('1')">1</button>
         <button class="calc-btn cb-num" onclick="calcInput('2')">2</button>
         <button class="calc-btn cb-num" onclick="calcInput('3')">3</button>
@@ -1048,8 +1049,8 @@
       <div class="mbig" id="mbig">—</div>
       <div class="mmsg" id="mmsg">Ajoute tes notes</div>
     </div>
-    <div id="nl"></div>
-    <button class="madd" onclick="addNR()">＋ Ajouter une note</button>
+    <div id="nl" oninput="moySauver()"></div>
+    <button class="madd" onclick="addNR();moySauver()">＋ Ajouter une note</button>
     <button class="mcalc" onclick="calcMoy()">Calculer ma moyenne</button>
   </div>
 </div>

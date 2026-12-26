@@ -347,7 +347,8 @@ function serveurLocal() {
 /* Un onglet isole (stockage vide) avec son faux reseau.
    opts : stockage {cle: valeur} (pose avant le demarrage de l'app), horsLigne (mode avion),
           cloud (ligne user_data simulee, null = aucune), reseauSupabase ('ok' | 'muet' | 'echec'),
-          sansLib (supabase-js introuvable), envoiEchoue (l'enregistrement dans le cloud echoue) */
+          sansLib (supabase-js introuvable), envoiEchoue (l'enregistrement dans le cloud echoue),
+          reponsePerdue (le cloud enregistre, mais le reseau coupe avant la reponse) */
 class Onglet {
   static async ouvrir(nav, base, opts = {}) {
     const { browserContextId } = await nav.cdp.send('Target.createBrowserContext', { disposeOnDetach: true });
@@ -451,6 +452,7 @@ class Onglet {
           } else if (d && !/merge-duplicates/.test(q.headers.Prefer || q.headers.prefer || ''))
             return this._repondre(id, { status: 409, json: { code: '23505', message: 'duplicate key' } });
           if (ligne && ligne.data) ecrire1(ligne.data);
+          if (this.opts.reponsePerdue) return this._repondre(id, 'echec');
           return this._repondre(id, { status: 201, json: [{ user_id: UID }] });
         }
       }
@@ -676,6 +678,7 @@ async function testsNavigateur(nav, base) {
     const plein = () => ({ __modif: 5000, sk_prof: PROFIL, sk_dv: JSON.stringify([DV(1, 'devoir A'), DV(2, 'devoir B')]), sk_cours: JSON.stringify([COURS('m1', 'Cours précieux', 'texte')]) });
     const pret = o => o.attendre('_appDemarre === true', 12000, 'app pas démarrée');
     const descs = c => JSON.parse(c.sk_dv).map(d => d.desc).sort();
+    const auRepos = o => o.ev('_syncFile.then(function() { return 1; })');   /* synchro du demarrage finie */
     const visible = o => o.ev('_syncVuLe = 0; _syncAuRetour()');
     const ouvrirDeux = async cloud => {
       const serveur = { cloud }, mk = () => ouvrir({ stockage: ELEVE, serveur });
@@ -763,6 +766,62 @@ async function testsNavigateur(nav, base) {
         await visible(b); await visible(a); await visible(b);
         egal(a.envois.length + b.envois.length, n, 'les appareils se renvoient les données en boucle');
         a.sansErreur(); b.sansErreur();
+      } finally { await fin(); }
+    });
+
+    await test('Retour du réseau, 1er envoi raté : l\'app réessaie toute seule', async () => {
+      const o = await ouvrir({ stockage: ELEVE, cloud: plein(), envoiEchoue: true });
+      try {
+        await o.aller(); await pret(o); await auRepos(o);
+        await o.ev('delDv(2); window.dispatchEvent(new Event("online")); 1');
+        const fin = Date.now() + 2500;
+        while (!o.envois.length && Date.now() < fin) await pause(50);
+        egal(o.envois.length, 1, 'envois au retour du réseau');
+        o.opts.envoiEchoue = false;
+        await o.attendre('!_syncEnAttente()', 9000, 'pas de nouvel essai');
+        egal(descs(o.cloud), ['devoir A'], 'cloud');
+        const n = o.envois.length;
+        await pause(300);
+        egal([o.envois.length, await o.ev('_syncTimer')], [n, null], 'essais après un envoi réussi');
+        o.sansErreur(TOLERE_SYNC);
+      } finally { await o.fermer(); }
+    });
+
+    /* le cloud a bien enregistre, mais le telephone ne le sait pas */
+    const reponsePerdue = async o => {
+      await auRepos(o);
+      o.opts.reponsePerdue = true;
+      await o.ev('devoirs.push({ id: 50, mat: "SVT", desc: "ajouté", due: "", date: "?", done: false }, { id: 51, mat: "EPS", desc: "à supprimer", due: "", date: "?", done: false }); saveDv(); syncToCloud()');
+      o.opts.reponsePerdue = false;
+      vrai(await o.ev('_syncEnAttente()'), 'le téléphone croit que l\'envoi a réussi');
+    };
+    const MODIFIER = 'devoirs.find(function(d) { return d.id === 50; }).desc = "ajouté puis modifié"; delDv(51); ';
+
+    await test('Réponse du cloud perdue : pas de devoir en double, pas de devoir supprimé qui revient', async () => {
+      const o = await ouvrir({ stockage: ELEVE, cloud: plein() });
+      try {
+        await o.aller(); await pret(o);
+        await reponsePerdue(o);
+        egal(descs(o.cloud), ['ajouté', 'devoir A', 'devoir B', 'à supprimer'].sort(), 'cloud après la coupure');
+        egal(await o.ev(MODIFIER + 'syncToCloud()'), true, 'envoi suivant');
+        egal(descs(o.cloud), ['ajouté puis modifié', 'devoir A', 'devoir B'], 'cloud');
+        egal(await o.ev('devoirs.map(function(d) { return d.desc; }).sort()'), ['ajouté puis modifié', 'devoir A', 'devoir B'], 'téléphone');
+        o.sansErreur(TOLERE_SYNC);
+      } finally { await o.fermer(); }
+    });
+
+    await test('Réponse perdue, puis un autre appareil enregistre : ni doublon ni retour, des deux côtés', async () => {
+      const { serveur, a, b, fin } = await ouvrirDeux(plein());
+      try {
+        await reponsePerdue(a);
+        await visible(b);
+        await b.ev('delDv(1); devoirs.push({ id: 60, mat: "SVT", desc: "de la tablette", due: "", date: "?", done: false }); saveDv(); syncToCloud()');
+        await b.ev('devoirs.find(function(d) { return d.id === 60; }).done = true; saveDv(); syncToCloud()');
+        egal(await a.ev(MODIFIER + 'syncToCloud()'), true, 'envoi suivant');
+        egal(descs(serveur.cloud), ['ajouté puis modifié', 'de la tablette', 'devoir B'], 'cloud');
+        await visible(b);
+        egal(await b.ev('devoirs.map(function(d) { return d.desc; }).sort()'), ['ajouté puis modifié', 'de la tablette', 'devoir B'], 'tablette');
+        a.sansErreur(TOLERE_SYNC); b.sansErreur();
       } finally { await fin(); }
     });
 

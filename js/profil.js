@@ -179,7 +179,7 @@ function saveProfile() {
     var existing = {};
     try { existing = JSON.parse(localStorage.getItem('sk_prof') || '{}'); } catch(e2) {}
     var toSave = Object.assign({}, existing, userProfile);
-    localStorage.setItem('sk_prof', JSON.stringify(toSave));
+    skEcrire('sk_prof', JSON.stringify(toSave));
   } catch(e) {}
   renderProfileUI();
   updateStreak();

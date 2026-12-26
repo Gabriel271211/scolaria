@@ -26,7 +26,8 @@ function loadDevoirs() {
       var n = dvParseDate(String(d.date || '').toLowerCase(), !!d.done);
       if (n !== null) d.due = vcYmd(vcAddDays(new Date(), n));
     });
-    dvId = devoirs.reduce(function(m, d) { return Math.max(m, +d.id || 0); }, 0) + 1;
+    /* numero base sur l'heure : deux appareils ne donnent jamais le meme (avant : 1, 2, 3… sur chacun) */
+    dvId = Math.max(Date.now(), devoirs.reduce(function(m, d) { return Math.max(m, +d.id || 0); }, 0) + 1);
   } catch(e) { devoirs = []; }
 }
 
@@ -40,7 +41,7 @@ function dvRepareAnnee(due, label) {
   return vcDate(due).getDay() !== j && vcDate(avant).getDay() === j ? avant : due;
 }
 
-function saveDv() { try { localStorage.setItem('sk_dv', JSON.stringify(devoirs)); } catch(e) {} scheduleSync(); }
+function saveDv() { skEcrire('sk_dv', JSON.stringify(devoirs)); scheduleSync(); }
 
 /* Texte (« demain », « vendredi », « 17 mars », « 17/03 », « 2026-11-03 ») -> 'AAAA-MM-JJ' ('' si inconnu) */
 function dvDueDe(texte) {

@@ -21,7 +21,7 @@ Cible principale : **smartphone Android sous Chrome** (installable comme app PWA
 | `index.html` | Redirige immédiatement vers `scolaria-home-v2.html` (point d'entrée). |
 | `scolaria-home-v2.html` | **L'app** : le HTML (écrans, fenêtres, ~1200 lignes) + les `<link>`/`<script>` des fichiers ci-dessous. |
 | `css/app.css` | Tous les styles (chercher « ── X ── »). |
-| `js/base.js` … `js/annales.js` | Le JavaScript, un fichier par fonctionnalité, **chargés dans cet ordre** : `base` (thème, navigation, bouton retour, esc/toast, hors connexion) → `devoirs` → `accueil` → `revisions` → `chat` (chat IA, interro du chat, recherche 🌐) → `historique` → `niveau` (classes, programmes officiels) → `ia` (appels Groq, detectMat, correcteur) → `outils` (Pomodoro, calculatrice, convertisseur, conjugueur, moyenne, quiz vocal, scanner) → `cours` (Mes cours) → `veille` → `profil` (profil, série, progression) → `demarrage` (initApp) → `compte` (Supabase, synchro, onboarding, session) → `annales`. Une ligne exécutée au chargement ne peut utiliser que les fonctions des fichiers déjà chargés. |
+| `js/base.js` … `js/annales.js` | Le JavaScript, un fichier par fonctionnalité, **chargés dans cet ordre** : `base` (thème, navigation, bouton retour, esc/toast, hors connexion) → `devoirs` → `accueil` → `revisions` → `chat` (chat IA, interro du chat, recherche 🌐) → `historique` → `niveau` (classes, programmes officiels) → `ia` (appels Groq, detectMat, correcteur) → `outils` (Pomodoro, calculatrice, convertisseur, conjugueur, moyenne, quiz vocal, scanner) → `cours` (Mes cours) → `veille` → `profil` (profil, série, progression) → `demarrage` (initApp) → `fusion` (fusion téléphone/cloud) → `compte` (Supabase, synchro, onboarding, session) → `annales`. Une ligne exécutée au chargement ne peut utiliser que les fonctions des fichiers déjà chargés. |
 | `annales-data.js` | Banque d'exercices type Brevet (Maths + Physique-Chimie, 280 exos), chargée par `scolaria-home-v2.html` **à la première ouverture des Annales** (`annCharger()`), pas au démarrage. |
 | `archive/` | **Ancien projet conservé mais retiré de l'app** (non déployé, voir `archive/README.md`) : modes Langues et Sciences + anciens docs de plan. |
 | `.vercelignore` | Exclut `archive/` et `tests/` du déploiement Vercel. |
@@ -55,13 +55,17 @@ Cible principale : **smartphone Android sous Chrome** (installable comme app PWA
    - `signUp` (inscription), `signInWithPassword` (connexion), `onAuthStateChange` (suit l'état de session).
    - À l'ouverture de la session, les données du cloud sont récupérées (`syncFromCloud`) puis l'app démarre **une seule fois** (`_appDemarre`) : les renouvellements de session (`TOKEN_REFRESHED`, environ toutes les heures) ne rechargent plus rien.
    - **Bandeau « Hors connexion »** (`#offline-bar`, `majHorsLigne()`) : visible sous l'en-tête dès que le téléphone n'a plus de réseau (`navigator.onLine`, événements `online`/`offline`) ; « Connexion retrouvée » au retour.
-   - **Hors connexion** : en mode avion (`navigator.onLine === false`), `_demarrageHorsLigne()` ouvre l'app **tout de suite** avec les données du téléphone ; avec un réseau qui ne répond pas, au bout de 6 s (ou dès que la librairie n'a pas pu se charger). Message « Hors connexion ». `_demarrerSession()` n'attend jamais le cloud plus de 8 s ; si l'app est déjà ouverte hors connexion et que le cloud apporte du nouveau au retour du réseau (`syncFromCloud()` renvoie `true`), l'écran est rafraîchi.
+   - **Hors connexion** : en mode avion (`navigator.onLine === false`), `_demarrageHorsLigne()` ouvre l'app **tout de suite** avec les données du téléphone ; avec un réseau qui ne répond pas, au bout de 6 s (ou dès que la librairie n'a pas pu se charger). Message « Hors connexion ». `_demarrerSession()` n'attend jamais le cloud plus de 8 s ; si l'app est déjà ouverte hors connexion et que le cloud apporte du nouveau au retour du réseau (`syncFromCloud()` renvoie `{ ok, recu }`), l'écran est rafraîchi.
 
 2. **Synchronisation des données** (table `user_data`, protégée par RLS : vérifié en oct. 2026, la clé publique ne voit aucune ligne)
    - Ligne par utilisateur : `{ user_id, data }` ; `data.__modif` = date de la version enregistrée.
    - `scheduleSync()` (à appeler après chaque écriture d'une donnée synchronisée) met à jour `sk__modif` et envoie au bout de 3 s ; envoi immédiat quand on quitte l'app (`visibilitychange`) ou au retour du réseau (`online`).
-   - `syncToCloud` → `upsert` ; l'erreur éventuelle est vérifiée (`r.error`) et, en cas d'échec, les changements restent « en attente » (`sk__modif` > `sk__envoi`) pour être renvoyés.
-   - `syncFromCloud` → si des changements locaux en attente sont plus récents que le cloud, **ils sont envoyés au lieu d'être écrasés** (travail hors ligne, app fermée trop vite) ; sinon le cloud est récupéré.
+   - **Fusion élément par élément** (`js/fusion.js`, déc. 2026) : on compare le téléphone, le cloud et la dernière version commune (`sk__base`, empreintes courtes). Un ajout, une modification ou une suppression faite d'un seul côté est gardée ; modifié des deux côtés = le téléphone gagne (pour un cours, l'autre version est gardée en copie) ; base inconnue = rien n'est supprimé.
+   - `syncToCloud` → **écriture conditionnelle** : le cloud n'est modifié que s'il est toujours à la version `sk__envoi` (`update … where data->>__modif = version`). Sinon un autre appareil est passé : on relit, on fusionne, on recommence. En cas d'erreur, les changements restent « en attente » (`sk__modif` > `sk__envoi`).
+   - `syncFromCloud` → `{ ok, recu }`. **`ok: false` ne veut pas dire « compte vide »** : sans profil sur le téléphone, l'accueil des nouveaux élèves n'est proposé que si le cloud a vraiment été lu (sinon `_ecranCloudAbsent()` : message + Réessayer).
+   - Au retour dans l'app, `_syncAuRetour()` lit seulement le numéro de version, puis récupère le reste s'il a changé.
+   - **Un téléphone, plusieurs élèves** : `sk__proprio` = compte à qui sont les données. Si un autre élève se connecte, elles sont retirées (ou mises de côté dans `sk__isole_<compte>` si elles n'étaient pas encore envoyées, et rendues à son retour).
+   - Mémoire du téléphone pleine : `skEcrire()` prévient l'élève ; une fusion qui ne tient pas est annulée en entier.
    - `logout()` envoie d'abord les modifs en attente (et prévient s'il n'y a pas de réseau) ; « Réinitialiser toutes mes données » (`resetDonnees()`) vide le téléphone **et** le cloud (le compte reste). « Supprimer mon compte » (Profil → Données) supprime le compte lui-même : voir l'Edge Function `supprimer-compte` ci-dessous.
    - Seules les clés listées dans `SYNC_KEYS` + les clés `sk_day_*` sont synchronisées.
 
@@ -179,6 +183,7 @@ Préfixe commun : `sk_`.
 | `sk_day_*` | Activité journalière | ✅ (préfixe) |
 | `sk_ann_seen` | Exercices d'annales déjà vus | ✅ |
 | `sk__modif` / `sk__envoi` | Synchro : date de la dernière modif locale / de la dernière version envoyée | ❌ (technique) |
+| `sk__base` / `sk__proprio` / `sk__reset` / `sk__isole_*` | Synchro : empreintes de la version commune / compte propriétaire des données / réinitialisation à envoyer / modifs non envoyées d'un autre élève | ❌ (technique) |
 | `sk_theme` | Thème clair/sombre (sans choix : suit le mode sombre du téléphone) | ❌ (local au device) |
 | `sk_web` | Compteur de recherches internet du jour `{d, n}` | ❌ (local au device) |
 
@@ -222,7 +227,7 @@ node tests/run.mjs
 |--------|--------------------|
 | Code | Syntaxe JS de chaque page et fichier, `<div>`/`<script>` équilibrés, pas de clé Groq ni d'appel direct à Groq, même version de supabase-js partout, fichiers précachés et liens locaux existants, `localStorage.clear()` seulement dans `logout()`, pas de `toISOString()`, service worker (réseau rapide / muet / mode avion / lent). |
 | Démarrage | Écran de connexion, élève connecté, mode avion (avec session valide et **expirée**), réseau muet (≤ 8 s), librairie introuvable, nouvel élève (onboarding), `reset-password.html`. |
-| Synchro | Le cloud n'écrase jamais des modifs locales non envoyées, le cloud plus récent remplace le téléphone, rien n'est renvoyé si tout est à jour, un envoi refusé reste en attente. |
+| Synchro | Le cloud n'écrase jamais des modifs locales non envoyées, le cloud plus récent remplace le téléphone, rien n'est renvoyé si tout est à jour, un envoi refusé reste en attente. « Synchro sans perte » : cloud en panne ou lent sur un nouvel appareil, deux appareils ouverts, même cours modifié des deux côtés, réinitialisation, autre élève sur le téléphone, import de photos, fermeture rapide, mémoire pleine. |
 | Écrans | Chaque `onclick`/`oninput` appelle une fonction qui existe, les onglets du bas, **chaque fenêtre se ferme avec le bouton retour** (liste `FENETRES`), Annales (280 exos), ajout d'un devoir jusqu'au cloud, série, mode nuit, chat avec l'IA simulée (niveau + jeton envoyés), correcteur, limites Groq (par minute / par jour), erreurs IA. |
 | Fonctions | Dates locales, date de rendu, groupes/urgence des devoirs, verdict du correcteur, `detectMat` sur des sujets réels (Résistance 1940 / résistance électrique, Lumières…), niveau → brevet/bac, historique du chat limité, échappement HTML (`esc`, `mdToHtml`, `mcPropre`), calculatrice. |
 

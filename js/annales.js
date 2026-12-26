@@ -132,7 +132,7 @@ function annGetTheme(matId,themeId){
   return null;
 }
 function annSeenGet(){ try{ return JSON.parse(localStorage.getItem('sk_ann_seen')||'{}'); }catch(e){ return {}; } }
-function annSeenSave(o){ try{ localStorage.setItem('sk_ann_seen', JSON.stringify(o)); }catch(e){} scheduleSync(); }
+function annSeenSave(o){ skEcrire('sk_ann_seen', JSON.stringify(o)); scheduleSync(); }
 
 function annPickExo(matId,themeId){
   var th=annGetTheme(matId,themeId); if(!th) return null;

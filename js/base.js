@@ -133,6 +133,17 @@ document.addEventListener('click', function(e){
 }, { passive: true });
 
 var _toastTimer = null;
+/* ── Enregistrer sur le telephone ──
+   Toujours passer par la pour une donnee de l'eleve : si la memoire est pleine, on le DIT
+   (avant : echec muet, la donnee disparaissait au rechargement). Renvoie false si rien n'est ecrit. */
+function skEcrire(cle, valeur) {
+  try { localStorage.setItem(cle, valeur); return true; }
+  catch(e) { skMemoirePleine(); return false; }
+}
+function skMemoirePleine() {
+  /* juste apres : passe devant un eventuel message « enregistre ! » de l'action en cours */
+  setTimeout(function() { toast('⚠️ Mémoire pleine : ta dernière modification n\'est PAS enregistrée. Supprime d\'anciens cours ou flashcards.', 7000); }, 30);
+}
 function toast(msg, ms) {
   var t = document.getElementById('sk-toast');
   if (!t) return;

@@ -19,13 +19,13 @@ var _mcTimer = null, _mcScanCahier = null, _mcSheetCb = null;
 /* ── Donnees ── */
 function mcLoad() { try { var l = JSON.parse(localStorage.getItem(MC_KEY) || '[]'); return Array.isArray(l) ? l : []; } catch(e) { return []; } }
 function mcSaveAll(l) {
-  try { localStorage.setItem(MC_KEY, JSON.stringify(l)); }
-  catch(e) { toast('Mémoire pleine : supprime un ancien cours'); }
+  var ok = skEcrire(MC_KEY, JSON.stringify(l));
   scheduleSync();
   mcRenderRev();
+  return ok;
 }
 function mccLoad() { try { var l = JSON.parse(localStorage.getItem(MCC_KEY) || '[]'); return Array.isArray(l) ? l : []; } catch(e) { return []; } }
-function mccSaveAll(l) { try { localStorage.setItem(MCC_KEY, JSON.stringify(l)); } catch(e) {} scheduleSync(); }
+function mccSaveAll(l) { skEcrire(MCC_KEY, JSON.stringify(l)); scheduleSync(); }
 function mccGet(id) { return mccLoad().filter(function(k) { return k.id === id; })[0] || null; }
 function mcGet(id) { return mcLoad().filter(function(c) { return c.id === id; })[0] || null; }
 function mcPut(c, garderDate) {
@@ -33,7 +33,7 @@ function mcPut(c, garderDate) {
   var l = mcLoad(), trouve = false;
   l = l.map(function(x) { if (x.id === c.id) { trouve = true; return c; } return x; });
   if (!trouve) l.unshift(c);
-  mcSaveAll(l);
+  return mcSaveAll(l);
 }
 function mcNouveau(titre, mat, html, texte, cahier) {
   var c = { id: 'm' + Date.now(), titre: titre || '', mat: mat || '', html: html || '', texte: texte || '', pages: [html || ''],
@@ -499,6 +499,26 @@ function mcEnregistrer() {
   mcPut(c);
   markActivity();   /* ecrire son cours = travailler */
 }
+/* app quittee, mise en arriere-plan ou rechargee : les derniers mots partent tout de suite
+   (ecouteur pose avant celui de js/compte.js, qui envoie ensuite au cloud) */
+document.addEventListener('visibilitychange', function() { if (document.hidden && _mcTimer) mcEnregistrer(); });
+window.addEventListener('pagehide', function() { if (_mcTimer) mcEnregistrer(); });
+
+/* Un autre appareil a change des cours : on met a jour ce qui est affiche. Le cours ouvert est
+   reaffiche (sinon l'ancienne version a l'ecran se reenregistrerait par-dessus la nouvelle). */
+function mcRafraichir() {
+  mcRenderRev();
+  var p = document.getElementById('mc-panel'); if (!p || p.style.display === 'none' || !p.style.display) return;
+  if (_mc.vue === 'cours') {
+    var id = _mc.cours, c = mcGet(id), t = document.getElementById('mc-titre');
+    if (c && t && t.textContent.replace(/\s+/g, ' ').trim() === (c.titre || '') &&
+        mcNotes().map(function(n) { return mcPropre(n.innerHTML); }).join('<hr>') === mcPagesDe(c).join('<hr>')) return;
+    var y = document.getElementById('mc-body').scrollTop;
+    _mc.vue = '';
+    if (c) { mcVueCours(id); document.getElementById('mc-body').scrollTop = y; } else mcVueListe(_mc.cahier || 'tous');
+  } else if (_mc.vue === 'liste') mcVueListe(_mc.cahier || 'tous');
+  else if (_mc.vue === 'cahiers' && !(document.getElementById('mc-q') || {}).value) mcVueCahiers();
+}
 function mcFinEdition() {
   mcEnregistrer();
   if (document.activeElement) document.activeElement.blur();
@@ -522,12 +542,25 @@ function mcPageVierge() {
   pg.scrollIntoView({ block: 'start', behavior: 'smooth' });
   mcEnregistrer();
 }
+/* Ajoute une page a la fin du cours ouvert (ou remplit la 1re si le cours est vide) */
+function mcAfficherPage(html, titre) {
+  var notes = mcNotes(), pg;
+  if (notes.length === 1 && mcEstVide(notes[0].innerHTML)) pg = notes[0].closest('.mc-papier');
+  else { var pp = document.querySelectorAll('#mc-pages .mc-papier'); pg = mcCreerPageDom(pp[pp.length - 1], false); }
+  var n = pg.querySelector('.mc-note');
+  n.innerHTML = html;
+  var t = document.getElementById('mc-titre');
+  if (t && !t.textContent.trim() && titre) t.textContent = titre;
+  mcPaginer(n);
+  mcNumeroter();
+  return pg;
+}
 /* Une ou plusieurs photos -> recopiees, chacune a la suite sur une nouvelle page */
 async function mcAjouterPages(files) {
   files = Array.prototype.slice.call(files || []).filter(function(f) { return /^image\//.test(f.type); });
   if (!files.length || !_mc.cours) return;
   mcEnregistrer();
-  var id = _mc.cours, ajoutees = 0, erreur = '', premiere = -1;
+  var id = _mc.cours, ajoutees = 0, erreur = '', premiere = null;
   for (var i = 0; i < files.length; i++) {
     var etat = document.getElementById('mc-page-etat');
     if (etat) etat.innerHTML = '<div class="rev-loading" style="padding:16px 0"><div class="rev-spin"></div><div class="rev-loading-txt">ScolarIA recopie la photo ' + (i + 1) + ' / ' + files.length + '…</div></div>';
@@ -535,21 +568,32 @@ async function mcAjouterPages(files) {
       var dataUrl = await imageReduiteP(files[i]);
       if (!dataUrl) throw new Error('Image illisible');
       var t = await mcTranscrire(dataUrl);
+      var ouvert = _mc.vue === 'cours' && _mc.cours === id;
+      if (ouvert) mcEnregistrer();   /* ce que l'eleve a ecrit pendant l'analyse */
       var c = mcGet(id); if (!c) return;
-      var pages = mcPagesDe(c);
-      if (pages.length === 1 && mcEstVide(pages[0])) { pages[0] = mcMd(t.texte); if (premiere < 0) premiere = 0; }
-      else { pages.push(mcMd(t.texte)); if (premiere < 0) premiere = pages.length - 1; }
-      if (!c.titre) c.titre = t.titre;
       if (!c.mat && t.mat) c.mat = t.mat;
-      mcFixerPages(c, pages);
-      mcPut(c);
+      if (ouvert) {
+        /* la page est mise A L'ECRAN tout de suite : la sauvegarde automatique relit l'ecran,
+           une page ajoutee seulement dans la memoire serait effacee a la prochaine lettre tapee */
+        var pg = mcAfficherPage(mcMd(t.texte), t.titre);
+        if (!premiere) premiere = pg;
+        mcFixerPages(c, mcNotes().map(function(n) { return mcPropre(n.innerHTML); }),
+          mcNotes().map(function(n) { return n.closest('.mc-papier').getAttribute('data-suite') === '1'; }));
+        c.titre = document.getElementById('mc-titre').textContent.replace(/\s+/g, ' ').trim();
+      } else {
+        var pages = mcPagesDe(c), suites = mcSuitesDe(c, pages.length);
+        if (pages.length === 1 && mcEstVide(pages[0])) pages[0] = mcMd(t.texte);
+        else { pages.push(mcMd(t.texte)); suites.push(false); }
+        if (!c.titre) c.titre = t.titre;
+        mcFixerPages(c, pages, suites);
+      }
+      if (!mcPut(c)) throw new Error('mémoire du téléphone pleine');
       ajoutees++;
     } catch(e) { erreur = e.message; }
   }
   var e2 = document.getElementById('mc-page-etat'); if (e2) e2.innerHTML = '';
   if (_mc.vue === 'cours' && _mc.cours === id) {
-    mcVueCours(id);
-    if (premiere >= 0) setTimeout(function() { var pp = document.querySelectorAll('#mc-pages .mc-papier'); if (pp[premiere]) pp[premiere].scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 120);
+    if (premiere && document.contains(premiere)) setTimeout(function() { premiere.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 120);
   }
   toast(ajoutees ? (ajoutees > 1 ? ajoutees + ' pages ajoutées' : 'Page ajoutée') + (erreur ? ' (une photo n\'a pas pu être lue)' : '') : 'Erreur : ' + erreur, 3500);
 }

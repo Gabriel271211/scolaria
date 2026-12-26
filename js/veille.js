@@ -18,7 +18,7 @@ function vcLoad() {
   try { var l = JSON.parse(localStorage.getItem(VC_KEY) || '[]'); return Array.isArray(l) ? l : []; } catch(e) { return []; }
 }
 function vcSave(list) {
-  try { localStorage.setItem(VC_KEY, JSON.stringify(list)); } catch(e) {}
+  skEcrire(VC_KEY, JSON.stringify(list));
   scheduleSync();
   vcMirror();
   vcUpdateHome();

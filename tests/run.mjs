@@ -429,14 +429,29 @@ class Onglet {
       if (url.includes('/auth/v1/user')) return this._repondre(id, { json: USER });
       if (url.includes('/auth/v1/')) return this._repondre(id, { status: 400, json: { error: 'invalid_grant', error_description: 'test' } });
       if (url.includes('/rest/v1/user_data')) {
-        if (q.method === 'GET') return this._repondre(id, { json: this.cloud ? [{ data: this.cloud }] : [] });
+        /* serveur partage : plusieurs onglets (= appareils) sur la meme ligne */
+        const srv = this.opts.serveur, lire1 = () => (srv ? srv.cloud : this.cloud);
+        const ecrire1 = d => { if (srv) srv.cloud = d; this.cloud = d; };
+        const params = new URL(url).searchParams;
+        if (q.method === 'GET') {
+          if (this.opts.lectureCloud) { const m = await this.opts.lectureCloud(); if (m) return this._repondre(id, m); }
+          const d = lire1(), v = d && d.__modif !== undefined ? String(d.__modif) : null;
+          return this._repondre(id, { json: d ? [/version/.test(params.get('select') || '') ? { version: v } : { data: d }] : [] });
+        }
         if (q.method === 'POST' || q.method === 'PATCH') {
           let corps = null; try { corps = JSON.parse(q.postData || 'null'); } catch (e) {}
           const ligne = Array.isArray(corps) ? corps[0] : corps;
           this.envois.push(ligne);
           if (this.opts.envoiEchoue) return this._repondre(id, { status: 500, json: { message: 'test : enregistrement refusé' } });
-          if (ligne && ligne.data) this.cloud = ligne.data;
-          return this._repondre(id, { status: 201, json: [] });
+          /* comme PostgREST : le filtre data->>__modif doit correspondre, sinon 0 ligne modifiee */
+          const d = lire1();
+          if (q.method === 'PATCH') {
+            const f = params.get('data->>__modif'), v = d && d.__modif !== undefined ? 'eq.' + d.__modif : 'is.null';
+            if (!d || (f && f !== v)) return this._repondre(id, { json: [] });
+          } else if (d && !/merge-duplicates/.test(q.headers.Prefer || q.headers.prefer || ''))
+            return this._repondre(id, { status: 409, json: { code: '23505', message: 'duplicate key' } });
+          if (ligne && ligne.data) ecrire1(ligne.data);
+          return this._repondre(id, { status: 201, json: [{ user_id: UID }] });
         }
       }
       return this._repondre(id, { status: 404, json: { message: 'test : adresse non simulée' } });
@@ -607,9 +622,12 @@ async function testsNavigateur(nav, base) {
     await test('Modifs du téléphone pas encore envoyées : le cloud ne les écrase pas, elles partent', async () => {
       await o.aller();
       await o.attendre('_appDemarre === true', 8000);
-      egal(await o.ev('localStorage.getItem("sk_dv")'), DV_TEL, 'devoirs du téléphone');
-      vrai(o.envois.some(e => e && e.data && e.data.sk_dv === DV_TEL), 'les modifs n\'ont pas été envoyées au cloud');
-      egal(await o.ev('localStorage.getItem("sk__envoi")'), '2000', 'sk__envoi');
+      const tel = await o.ev('localStorage.getItem("sk_dv")');
+      /* le cloud avait aussi un autre devoir (meme ancien numero) : les DEUX sont gardes */
+      egal(JSON.parse(tel).map(d => d.desc).sort(), ['fait sur le téléphone', 'venu du cloud'], 'devoirs du téléphone');
+      vrai(new Set(JSON.parse(tel).map(d => d.id)).size === 2, 'deux devoirs avec le même numéro');
+      egal(o.cloud.sk_dv, tel, 'devoirs dans le cloud');
+      egal(await o.ev('_syncEnAttente()'), false, 'toujours en attente');
       o.sansErreur();
     });
     await o.fermer();
@@ -649,6 +667,188 @@ async function testsNavigateur(nav, base) {
       o.sansErreur(TOLERE_SYNC);
     });
     await o.fermer();
+  }
+
+  /* ── Lot 1 de l'audit (dec. 2026) : aucune perte entre appareils, comptes et pannes ── */
+  if (groupe('Synchro sans perte : appareils, comptes, pannes') && LIB_SUPABASE) {
+    const DV = (id, desc, plus) => ({ id, mat: 'Maths', desc, due: '', date: '?', done: false, ...plus });
+    const COURS = (id, titre, texte) => ({ id, titre, mat: 'Maths', html: '<p>' + texte + '</p>', texte, pages: ['<p>' + texte + '</p>'], cahier: '', cree: 1, maj: 1 });
+    const plein = () => ({ __modif: 5000, sk_prof: PROFIL, sk_dv: JSON.stringify([DV(1, 'devoir A'), DV(2, 'devoir B')]), sk_cours: JSON.stringify([COURS('m1', 'Cours précieux', 'texte')]) });
+    const pret = o => o.attendre('_appDemarre === true', 12000, 'app pas démarrée');
+    const descs = c => JSON.parse(c.sk_dv).map(d => d.desc).sort();
+    const visible = o => o.ev('_syncVuLe = 0; _syncAuRetour()');
+    const ouvrirDeux = async cloud => {
+      const serveur = { cloud }, mk = () => ouvrir({ stockage: ELEVE, serveur });
+      const [a, b] = await Promise.all([mk(), mk()]);
+      await Promise.all([a.aller(), b.aller()]); await Promise.all([pret(a), pret(b)]);
+      return { serveur, a, b, fin: () => Promise.all([a.fermer(), b.fermer()]) };
+    };
+
+    await test('Nouvel appareil, cloud en panne : pas d\'accueil « nouvel élève », rien n\'est écrasé, reprise possible', async () => {
+      const o = await ouvrir({ stockage: { [CLE_SESSION]: sess.json }, cloud: plein(), lectureCloud: () => ({ status: 500, json: { message: 'panne' } }) });
+      try {
+        await o.aller();
+        await o.attendre('/Impossible de charger/.test(document.getElementById("fb-login-status").textContent)', 12000, 'message absent');
+        vrai(await o.ev('getComputedStyle(document.getElementById("onboarding")).display === "none"'), 'accueil des nouveaux élèves affiché');
+        egal(await o.ev('markActivity(); syncToCloud()'), false, 'envoi alors que le cloud n\'a pas été lu');
+        egal(descs(o.cloud), ['devoir A', 'devoir B'], 'cloud');
+        await o.capture('cloud-en-panne');
+        o.opts.lectureCloud = null;
+        await o.ev('setTimeout(function() { document.querySelector(".fb-cloud-absent button").click(); }, 0)');
+        await pause(300); await pret(o);
+        egal(await o.ev('devoirs.length + "/" + mcLoad().length'), '2/1', 'données après Réessayer');
+        o.sansErreur(TOLERE_SYNC);
+      } finally { await o.fermer(); }
+    });
+
+    await test('Nouvel appareil, cloud très lent (9 s) : message, puis l\'app s\'ouvre avec les données', async () => {
+      const o = await ouvrir({ stockage: { [CLE_SESSION]: sess.json }, cloud: plein(), lectureCloud: () => pause(9000) });
+      try {
+        await o.aller();
+        await o.attendre('/met du temps/.test(document.getElementById("fb-login-status").textContent)', 10000, 'message absent');
+        await pret(o);
+        egal(await o.ev('userProfile.prenom + devoirs.length'), 'Léa2');
+        o.sansErreur();
+      } finally { await o.fermer(); }
+    });
+
+    await test('Vrai nouvel élève (compte vide) : accueil, puis première sauvegarde', async () => {
+      const o = await ouvrir({ stockage: { [CLE_SESSION]: sess.json }, cloud: null });
+      try {
+        await o.aller(); await pret(o);
+        vrai(await o.ev('getComputedStyle(document.getElementById("onboarding")).display !== "none"'), 'accueil absent');
+        await o.ev('_obAnswers.prenom = "Zoé"; _obAnswers.classe = "6ème"; obFinish(); syncToCloud()');
+        vrai(o.cloud && /Zoé/.test(o.cloud.sk_prof), 'profil pas enregistré dans le cloud');
+        o.sansErreur();
+      } finally { await o.fermer(); }
+    });
+
+    await test('Compte d\'un ancien format (cloud sans numéro de version) : lu, complété, jamais écrasé', async () => {
+      const ancien = plein(); delete ancien.__modif;
+      const o = await ouvrir({ stockage: { [CLE_SESSION]: sess.json }, cloud: ancien });
+      try {
+        await o.aller(); await pret(o);
+        egal(await o.ev('devoirs.length + "/" + mcLoad().length'), '2/1', 'données reçues');
+        egal(await o.ev('devoirs.push({ id: dvId++, mat: "SVT", desc: "nouveau", due: "", date: "?", done: false }); delDv(2); syncToCloud()'), true, 'envoi');
+        egal(descs(o.cloud), ['devoir A', 'nouveau'], 'cloud');
+        vrai(o.cloud.__modif > 0 && /précieux/.test(o.cloud.sk_cours), 'version ou cours absents du cloud');
+        o.sansErreur();
+      } finally { await o.fermer(); }
+    });
+
+    await test('Données arrivées après 8 s : affichées, et l\'ancienne liste ne les écrase pas', async () => {
+      const o = await ouvrir({ stockage: { ...ELEVE, sk_dv: JSON.stringify([DV(1, 'devoir A')]), sk__modif: '10', sk__envoi: '10' }, cloud: plein(), lectureCloud: () => pause(9000) });
+      try {
+        await o.aller(); await pret(o);
+        egal(await o.ev('devoirs.length'), 1, 'avant l\'arrivée du cloud');
+        await o.attendre('devoirs.length === 2', 6000, 'liste pas rafraîchie');
+        o.opts.lectureCloud = null;
+        await o.ev('toggleDv(1); syncToCloud()');
+        egal(descs(o.cloud), ['devoir A', 'devoir B'], 'cloud');
+        o.sansErreur();
+      } finally { await o.fermer(); }
+    });
+
+    await test('Deux appareils ouverts : ajouts, modifications et suppressions des deux sont gardés', async () => {
+      const { serveur, a, b, fin } = await ouvrirDeux(plein());
+      try {
+        await a.ev('devoirs.push({ id: dvId++, mat: "SVT", desc: "du téléphone", due: "", date: "?", done: false }); toggleDv(1); saveDv(); syncToCloud()');
+        await b.ev('devoirs.push({ id: dvId++, mat: "EPS", desc: "de la tablette", due: "", date: "?", done: false }); delDv(2); syncToCloud()');
+        egal(descs(serveur.cloud), ['de la tablette', 'devoir A', 'du téléphone'], 'cloud');
+        egal(JSON.parse(serveur.cloud.sk_dv).find(d => d.id === 1).done, true, 'devoir coché sur le téléphone');
+        egal(await b.ev('devoirs.length'), 3, 'écran de la tablette');
+        await visible(a);
+        egal(await a.ev('devoirs.map(function(d) { return d.desc; }).sort()'), ['de la tablette', 'devoir A', 'du téléphone'], 'téléphone au retour dans l\'app');
+        const n = a.envois.length + b.envois.length;
+        await visible(b); await visible(a); await visible(b);
+        egal(a.envois.length + b.envois.length, n, 'les appareils se renvoient les données en boucle');
+        a.sansErreur(); b.sansErreur();
+      } finally { await fin(); }
+    });
+
+    await test('Même cours modifié sur deux appareils : les deux textes sont gardés', async () => {
+      const { serveur, a, b, fin } = await ouvrirDeux(plein());
+      try {
+        const ecrire = t => 'openMesCours("m1"); mcNotes()[0].innerHTML = "<p>' + t + '</p>"; mcEnregistrer(); syncToCloud()';
+        await a.ev(ecrire('version téléphone')); await pause(20);
+        await b.ev(ecrire('version tablette'));
+        egal(JSON.parse(serveur.cloud.sk_cours).map(c => c.texte).sort(), ['version tablette', 'version téléphone'], 'textes');
+        egal(await b.ev('mcNotes()[0].textContent'), 'version tablette', 'cours ouvert sur la tablette');
+        await visible(a);
+        egal(await a.ev('mcNotes()[0].textContent'), 'version tablette', 'cours ouvert sur le téléphone (version la plus récente)');
+        a.sansErreur(); b.sansErreur();
+      } finally { await fin(); }
+    });
+
+    await test('Réinitialiser sur un appareil vide aussi l\'autre', async () => {
+      const { serveur, a, b, fin } = await ouvrirDeux(plein());
+      try {
+        await a.ev('setTimeout(resetDonnees, 0)');
+        await a.attendre('getComputedStyle(document.getElementById("onboarding")).display !== "none"', 10000, 'pas réinitialisé');
+        egal(Object.keys(serveur.cloud), ['__modif'], 'cloud');
+        await b.aller();
+        await b.attendre('getComputedStyle(document.getElementById("onboarding")).display !== "none"', 10000, 'tablette pas vidée');
+        egal(await b.ev('mcLoad().length + (localStorage.getItem("sk_dv") || "")'), '0', 'reste sur la tablette');
+        a.sansErreur(); b.sansErreur();
+      } finally { await fin(); }
+    });
+
+    await test('Autre élève sur le même téléphone : données séparées, modifs non envoyées gardées pour leur propriétaire', async () => {
+      const autre = '00000000-0000-4000-8000-0000000000bb';
+      const o = await ouvrir({ stockage: { ...ELEVE, sk__proprio: autre, sk_prof: JSON.stringify({ prenom: 'Tom', classe: '6ème' }), sk_dv: JSON.stringify([DV(1, 'PRIVÉ de Tom')]), sk__modif: '9000', sk__envoi: '5' }, cloud: plein() });
+      try {
+        await o.aller(); await pret(o);
+        egal(await o.ev('userProfile.prenom'), 'Léa');
+        egal(await o.ev('devoirs.map(function(d) { return d.desc; })'), ['devoir A', 'devoir B'], 'devoirs affichés');
+        await o.ev('markActivity(); syncToCloud()');
+        vrai(!/PRIVÉ/.test(JSON.stringify(o.cloud)), 'données de Tom envoyées dans le compte de Léa');
+        vrai(/PRIVÉ/.test(await o.ev('localStorage.getItem("sk__isole_' + autre + '")')), 'modifs de Tom perdues');
+        egal(await o.ev('_verifierProprio({ id: "' + autre + '" }); JSON.parse(localStorage.getItem("sk_dv"))[0].desc'), 'PRIVÉ de Tom', 'retour de Tom');
+        o.sansErreur();
+      } finally { await o.fermer(); }
+    });
+
+    await test('Import de plusieurs photos : écrire pendant l\'analyse ne perd aucune page', async () => {
+      const o = await ouvrir({ stockage: ELEVE, cloud: plein() });
+      try {
+        await o.aller(); await pret(o);
+        const page = t => async () => { await pause(500); return iaTexte('TITRE: T\nMATIERE: Maths\n---\n' + t); };
+        o.ia.push(page('Page photo un'), page('Page photo deux'));
+        await o.ev('imageReduiteP = function() { return Promise.resolve("data:image/jpeg;base64,AA"); }; openMesCours("m1"); window._imp = mcAjouterPages([1, 2].map(function(i) { return new File(["x"], i + ".jpg", { type: "image/jpeg" }); })); 1');
+        await o.attendre('/photo un/.test(document.getElementById("mc-pages").textContent)', 5000, 'page 1 pas affichée');
+        await o.ev('mcNotes()[0].innerHTML = "<p>texte écrit pendant</p>"; mcEnregistrer(); 1');
+        await o.ev('window._imp');
+        egal(await o.ev('mcGet("m1").pages.map(function(h) { return mcTexteDe(h); })'), ['texte écrit pendant', 'Page photo un', 'Page photo deux']);
+        o.sansErreur();
+      } finally { await o.fermer(); }
+    });
+
+    await test('Derniers mots tapés gardés si l\'app se ferme aussitôt', async () => {
+      const o = await ouvrir({ stockage: ELEVE, cloud: plein() });
+      try {
+        await o.aller(); await pret(o);
+        await o.ev('openMesCours("m1"); mcNotes()[0].innerHTML = "<p>dernier mot</p>"; mcModif(); setTimeout(function() { location.reload(); }, 0); 1');
+        await pause(500); await pret(o);
+        egal(await o.ev('mcGet("m1").texte'), 'dernier mot');
+        o.sansErreur();
+      } finally { await o.fermer(); }
+    });
+
+    await test('Mémoire du téléphone pleine : message clair, et rien n\'est supprimé du cloud', async () => {
+      const o = await ouvrir({ stockage: ELEVE, cloud: plein() });
+      try {
+        await o.aller(); await pret(o);
+        await o.ev('(function() { var n = 0; [200000, 5000, 100, 1].forEach(function(t) { try { for (;;) localStorage.setItem("zz" + n++, "x".repeat(t)); } catch (e) {} }); })()');
+        await o.ev('devoirs.push({ id: 9, mat: "x", desc: "y".repeat(300), date: "?", due: "" }); saveDv()');
+        await o.attendre('/PAS enregistrée/.test(document.getElementById("sk-toast").textContent)', 2000, 'aucun message');
+        o.cloud = { ...plein(), __modif: 9000, sk_dv: JSON.stringify([DV(1, 'devoir A'), DV(2, 'devoir B'), DV(3, 'z'.repeat(3000))]) };
+        egal((await o.ev('syncFromCloud()')).ok, false, 'fusion acceptée alors que tout ne tient pas');
+        await o.ev('syncToCloud()');
+        egal(JSON.parse(o.cloud.sk_dv).length, 3, 'devoirs dans le cloud');
+        egal(await o.ev('JSON.parse(localStorage.getItem("sk_dv")).length'), 2, 'devoirs du téléphone');
+        o.sansErreur(TOLERE_SYNC);
+      } finally { await o.fermer(); }
+    });
   }
 
   /* ── Supprimer mon compte (RGPD) ── */

@@ -1,4 +1,4 @@
-const CACHE = 'scolaria-v9';
+const CACHE = 'scolaria-v10';
 /* Cache de donnees (controles + rappels deja envoyes) : jamais supprime aux mises a jour */
 const DATA = 'scolaria-data';
 /* Appels d'API : jamais mis en cache (une reponse IA ou des donnees perimees seraient servies) */
@@ -12,7 +12,7 @@ const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/
 const APP_FILES = ['./', './scolaria-home-v2.html', './css/app.css',
   './js/base.js', './js/devoirs.js', './js/accueil.js', './js/revisions.js', './js/chat.js', './js/historique.js',
   './js/niveau.js', './js/ia.js', './js/outils.js', './js/cours.js', './js/veille.js', './js/profil.js',
-  './js/demarrage.js', './js/compte.js', './js/annales.js',
+  './js/demarrage.js', './js/fusion.js', './js/compte.js', './js/annales.js',
   './annales-data.js', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {

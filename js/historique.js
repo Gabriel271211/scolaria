@@ -17,7 +17,7 @@ var HIST_TYPE_META = {
 function loadHist() {
   try { return JSON.parse(localStorage.getItem('sk_hist') || '[]'); } catch(e) { return []; }
 }
-function saveHist(h) { try { localStorage.setItem('sk_hist', JSON.stringify(h)); } catch(e) {} scheduleSync(); }
+function saveHist(h) { skEcrire('sk_hist', JSON.stringify(h)); scheduleSync(); }
 
 function addToHist(type, topic, label, content) {
   var h = loadHist();
@@ -161,7 +161,7 @@ function renderHist() {
    CHAT PERSISTANT
 ══════════════════════════════════════════════ */
 function saveChatLS() {
-  try { localStorage.setItem('sk_chat', JSON.stringify(chatHistory.slice(-20))); } catch(e) {}
+  skEcrire('sk_chat', JSON.stringify(chatHistory.slice(-20)));
   scheduleSync();
 }
 function loadChatLS() {

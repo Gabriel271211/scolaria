@@ -135,7 +135,7 @@ async function callGroqVision(messages, maxTok, opts) { ... } // photos : essaie
 | **Révisions** | Génération IA de fiches, flashcards, résumés et interrogations à partir d'un sujet ou d'un cours collé. |
 | **Flashcards** | Decks de cartes (question/réponse), session de révision, stats de réussite. |
 | **Interrogation IA** | Petite fenêtre (sujet + 5/8/10 questions) qui lance l'**interrogation du chat** (`cqStart`) : plus de second système en double. |
-| **Quiz vocal (VQ)** | Quiz avec réponse libre, correction IA. |
+| **Quiz vocal (VQ)** | Quiz avec réponse dictée ou écrite, correction IA ; micro refusé, muet ou qui ne démarre pas → explication et réponse écrite. Un point par question, une panne ne compte pas. |
 | **Scanner de cours** | Photo d'un cours (réduite à 2000 px avant envoi, `imageReduite`) → **Transcrire et sauvegarder** (copie fidèle dans « Mes cours »), ou fiche / flashcards générées par vision IA. |
 | **Mes cours** | Inspiré de Notes d'Apple. Panneau `#mc-panel` (fonctions `mc*`, CSS `.mc-`). **Cahiers** (`sk_cahiers` : nom + couleur) → liste des cours → **page de cahier** (lignes + marge rouge) **modifiable directement** (`contenteditable`, sauvegarde auto 0,6 s) avec barre de mise en forme au-dessus du clavier (Titre, Sous-titre, Texte, gras, italique, souligné, surligneur, listes). Menu **⋯** : Fiche, Flashcards, M'interroger, Ajouter une page (photo), Ranger dans un cahier, Supprimer. Recherche dans tous les cours. Un cours scanné est **rangé automatiquement** dans le cahier de sa matière (`mcCahierAuto`). **Pages** : un cours = plusieurs pages de taille fixe (`MC_LIGNES_PAGE` = 26 lignes, numéro « 1 / 3 » en bas, pleine largeur sans cadre). Quand une page est pleine, la fin passe sur une page de **suite** (`mcPaginer`, listes coupées entre deux puces, curseur conservé) ; les pages de suite sont refusionnées puis recalculées à chaque ouverture (du texte effacé remonte). Les pages **ajoutées** (bouton « + Ajouter une page » : vierge, photo, ou plusieurs photos de la galerie → une page chacune) commencent toujours une nouvelle feuille. Retour arrière sur une page vide = page supprimée. Le Scanner accepte aussi plusieurs photos d'un coup → un cours de plusieurs pages. Données : `pages` (html par page) + `suites` (booléens). **Bouton retour du téléphone** : chaque niveau (cahiers 1, liste 2, cours 3) a une entrée d'historique (`mcSyncHistorique`, `popstate`) ; le retour Android ferme d'abord un menu/une fenêtre, puis remonte d'un niveau. **Clavier** : le panneau prend la hauteur de `visualViewport` (`mcAjusterHauteur`), la barre de mise en forme est en bas de la colonne (donc posée sur le clavier) et `mcCaretVisible` garde la ligne écrite juste au-dessus. Le HTML est toujours nettoyé par `mcPropre` (seules les balises de mise en forme, aucun attribut) ; `texte` = version brute pour l'IA. |
 | **Veille de contrôle** | Liste « Mes contrôles » (`sk_ctrl`, synchronisé). Chaque contrôle : matière, **date précise** (+ heure facultative), **plusieurs sujets**. L'IA génère un planning jour par jour calé sur les vraies dates (cases à cocher + progression). **Rappels** : la veille à 17h, le matin du contrôle (7h) et les jours de révision (17h), envoyés par `sw.js` (`checkCtrl`) via le cache `scolaria-data`. |
@@ -170,8 +170,8 @@ Préfixe commun : `sk_`.
 |-----|---------|:--------------:|
 | `sk_prof` | Profil (nom, classe, avatar emoji, `photo` = photo de profil en JPEG 256px base64…) | ✅ |
 | `sk_dv` | Devoirs `[{id, mat, desc, due, date, done}]` | ✅ |
-| `sk_decks` | Decks de flashcards | ✅ |
-| `sk_hist` | Historique des générations IA | ✅ |
+| `sk_decks` | Paquets de flashcards (sans limite de nombre, jamais remplacés) | ✅ |
+| `sk_hist` | Historique des générations IA (25 au maximum, favoris en plus) | ✅ |
 | `sk_chat` | Historique du chat (20 derniers) | ✅ |
 | `sk_fiche_count` | Nombre de fiches créées | ✅ |
 | `sk_flash_stats` | Stats flashcards `{ok,total}` | ✅ |

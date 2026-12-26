@@ -148,9 +148,22 @@ function toast(msg, ms) {
   var t = document.getElementById('sk-toast');
   if (!t) return;
   t.textContent = msg;
+  t.classList.remove('act');
   t.classList.add('show');
   if (_toastTimer) clearTimeout(_toastTimer);
   _toastTimer = setTimeout(function() { t.classList.remove('show'); }, ms || 2800);
+}
+
+/* Suppression : fait tout de suite, avec un bouton « Annuler » pendant 5 s (annuler() remet l'element) */
+function toastAnnuler(msg, annuler) {
+  toast(msg, 5000);
+  var t = document.getElementById('sk-toast');
+  if (!t) return;
+  var b = document.createElement('button');
+  b.textContent = 'Annuler';
+  b.onclick = function() { annuler(); toast('C\'est remis ✅'); };
+  t.appendChild(b);
+  t.classList.add('act');
 }
 
 /* ══ HORS CONNEXION ══

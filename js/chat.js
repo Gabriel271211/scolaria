@@ -215,7 +215,7 @@ function mdToHtml(text, indices) {
       if (/^\|[\s:\-|]+\|$/.test(trimmed)) { tableFirst = false; continue; }
       closeList();
       if (!inTable) { out += '<table>'; inTable = true; tableFirst = true; }
-      var cells = trimmed.slice(1,-1).split('|');
+      var cells = tabCellules(trimmed);
       if (tableFirst) {
         out += '<tr>' + cells.map(function(c){ return '<th>' + inlineFmt(c.trim()) + '</th>'; }).join('') + '</tr>';
         tableFirst = false;
@@ -815,6 +815,7 @@ function chatAfficherReponse(el, reply, demande) {
   var c = { type: type, topic: extractChatTopic(demande), reply: reply };
   addToHist(type, c.topic, CARTE_LABELS[type], reply);
   renderFavs();
+  if (type === 'fiche') compterFiche();
   if (type === 'flashcards') {
     var cards = parseFlashCards(reply, 20);
     if (cards.length > 0) saveRevDeck(c.topic, cards);

@@ -19,18 +19,23 @@ function loadHist() {
 }
 function saveHist(h) { skEcrire('sk_hist', JSON.stringify(h)); scheduleSync(); }
 
+var HIST_MAX = 25;
+/* Renvoie le numero de l'element cree */
 function addToHist(type, topic, label, content) {
   var h = loadHist();
   var idx = -1;
-  for (var i = 0; i < h.length; i++) { if (h[i].type === type && h[i].topic === topic) { idx = i; break; } }
+  for (var i = 0; i < h.length; i++) { if (h[i].type === type && h[i].topic === topic && (!h[i].fav || h[i].content === content)) { idx = i; break; } }   /* un favori n'est pas ecrase par une nouvelle version */
   var fav = idx >= 0 ? h[idx].fav : false;
   if (idx >= 0) h.splice(idx, 1);
   var newItem = { id: Date.now(), type: type, topic: topic, label: label, content: content, date: new Date().toLocaleDateString('fr-FR'), fav: fav };
   h.unshift(newItem);
-  if (h.length > 25) h = h.slice(0, 25);
+  /* limite de 25 : les favoris ne comptent pas et restent toujours */
+  var n = 0;
+  h = h.filter(function(x) { return x.fav || ++n <= HIST_MAX; });
   saveHist(h);
   _histCurrentId = newItem.id;
   renderHist();
+  return newItem.id;
 }
 
 function toggleFav(id, extraIconId) {
@@ -52,7 +57,6 @@ function toggleFav(id, extraIconId) {
   }
 }
 function toggleFavCurrent() { if (_histCurrentId) toggleFav(_histCurrentId); }
-function toggleFavGen()     { if (_histCurrentId) toggleFav(_histCurrentId, 'gen-fav-ico'); }
 function _updateFsStar(isFav) {
   var ico = document.getElementById('rev-fs-star-ico');
   if (!ico) return;
@@ -61,14 +65,17 @@ function _updateFsStar(isFav) {
 }
 
 function deleteHist(id) {
-  saveHist(loadHist().filter(function(x){ return x.id !== id; }));
-  renderHist();
-  renderFavs();
+  var otes = loadHist().filter(function(x) { return x.id === id; });
+  if (otes.length) _histOter(otes, 'Supprimé de l\'historique');
 }
 function clearHist() {
-  saveHist([]);
-  renderHist();
-  renderFavs();
+  var h = loadHist();
+  if (h.length) _histOter(h, 'Historique effacé');
+}
+function _histOter(otes, msg) {
+  var maj = function(h) { saveHist(h); renderHist(); renderFavs(); };
+  maj(loadHist().filter(function(x) { return !otes.some(function(o) { return o.id === x.id; }); }));
+  toastAnnuler(msg, function() { maj(loadHist().concat(otes).sort(function(a, b) { return b.id - a.id; })); });
 }
 
 function reopenHist(id) {

@@ -1146,6 +1146,176 @@ async function testsNavigateur(nav, base) {
     o.sansErreur();
   });
 
+  /* ── Révisions, scan, quiz vocal, suppressions (audit déc. 2026, lot 3) ── */
+  const CARTES = (n, q = 'Question') => '| Question | Réponse |\n| --- | --- |\n' + Array.from({ length: n }, (_, i) => '| ' + q + ' ' + (i + 1) + ' | r' + (i + 1) + ' |').join('\n');
+  const FICHE = '##FICHE##\nTITRE:Volcans\nMATIERE:svt\nSECTION:Vocabulaire\n• magma\n##FINFICHE##';
+  const allerRev = () => o.ev('closeRevFullscreen(); goSec("s-revisions", document.querySelector(\'.nav-btn[onclick*="s-revisions"]\')); showRevStep(1); document.getElementById("rev-topic").value = ""; 1');
+  const paquets = () => o.ev('loadDecks().map(function(d) { return d.name; })');
+  const videRev = () => o.ev('localStorage.removeItem("sk_decks"); localStorage.removeItem("sk_hist"); localStorage.removeItem("sk_fiche_count"); 1');
+  const toucherAnnuler = () => o.ev('document.querySelector("#sk-toast button").click()');
+
+  await test('Révisions : cours de « Mes cours » oublié au retour au menu, question si le sujet change', async () => {
+    await allerRev(); await videRev();
+    await o.ev('revDepuisCours("Les volcans", "TEXTE DU VOLCAN", "flashcards"); showRevStep(1); revPickType("flashcards"); document.getElementById("rev-topic").value = "Pythagore"');
+    o.ia.push(iaTexte(CARTES(2))); o.appelsIA = [];
+    await o.ev('revStart()');
+    const p = JSON.stringify(o.appelsIA[0].payload.messages);
+    vrai(!/VOLCAN/.test(p) && /Pythagore/.test(p), 'ancien cours envoyé à l\'IA');
+    await o.ev('showRevStep(1); revDepuisCours("Les volcans", "TEXTE DU VOLCAN", "flashcards"); document.getElementById("rev-topic").value = "Autre sujet"');
+    o.ia.push(iaTexte(CARTES(2))); o.dialogues = []; o.appelsIA = [];
+    await o.ev('revStart()');
+    egal(o.dialogues.length, 1, 'question posée');
+    vrai(/VOLCAN/.test(JSON.stringify(o.appelsIA[0].payload.messages)), 'OK = le cours est gardé');
+    o.sansErreur();
+  });
+
+  await test('Révisions : deux cours collés sans titre → deux paquets, aucun paquet remplacé ni supprimé', async () => {
+    await allerRev(); await videRev();
+    for (const c of ['# La photosynthèse\nsuite', 'Les fractions\nsuite', 'Les fractions\nautre']) {
+      o.ia.push(iaTexte(CARTES(2)));
+      await o.ev('showRevStep(1); revPickType("flashcards"); if (!revCoursOn) revToggleCours(); document.getElementById("rev-cours-txt").value = ' + JSON.stringify(c) + '; revStart()');
+    }
+    egal(await paquets(), ['Les fractions (2)', 'Les fractions', 'La photosynthèse']);
+    await o.ev('for (var i = 0; i < 25; i++) saveRevDeck("P" + i, [{ q: "a", a: "b" }]); showRevStep(1)');
+    const vus = () => o.ev('document.querySelectorAll("#rev-decks-s1 .rev-deck-card").length');
+    egal(await vus(), 8);
+    await o.ev('document.querySelector(".rev-deck-tous").click()');
+    egal(await vus(), 28, 'tout voir');
+    await o.capture('paquets');
+    await o.ev('revDecksTous()');
+    o.sansErreur();
+  });
+
+  await test('Révisions : changer de type ou quitter pendant la génération → bien rangé, écran gardé', async () => {
+    await allerRev(); await videRev();
+    const lente = t => async () => { await pause(300); return iaTexte(t); };
+    o.ia.push(lente(CARTES(3)));
+    await o.ev('revPickType("flashcards"); document.getElementById("rev-topic").value = "Thalès"; revStart(); revPickType("fiche"); 1');
+    await o.attendre('loadDecks().length === 1', 4000, 'paquet pas créé');
+    egal(await o.ev('[loadHist()[0].type, document.getElementById("rev-s3").style.display, document.getElementById("rev-s4").style.display]'), ['flashcards', 'block', 'none']);
+    o.ia.push(lente(FICHE));
+    await o.ev('document.getElementById("rev-topic").value = "Volcans"; revStart(); showRevStep(1); 1');
+    await o.attendre('loadHist().length === 2', 4000, 'fiche pas rangée');
+    egal(await o.ev('[loadHist()[0].type, document.getElementById("rev-s1").style.display]'), ['fiche', 'block']);
+    o.sansErreur();
+  });
+
+  await test('Révisions : une fiche compte une seule fois, un favori n\'est jamais effacé', async () => {
+    await allerRev(); await videRev();
+    o.ia.push(iaTexte(FICHE));
+    await o.ev('revPickType("fiche"); document.getElementById("rev-topic").value = "Volcans"; revStart()');
+    await o.ev('for (var i = 0; i < 4; i++) { document.querySelector("#rev-s4 .rev-result-preview").click(); closeRevFullscreen(); }');
+    egal(await o.ev('localStorage.getItem("sk_fiche_count")'), '1', 'compteur');
+    await o.ev('document.getElementById("gen-fav-btn").click(); for (var i = 0; i < 30; i++) addToHist("resume", "R" + i, "Résumé", "x"); addToHist("fiche", "Volcans", "Fiche", "nouvelle version")');
+    egal(await o.ev('[loadHist().filter(function(h) { return h.fav; }).map(function(h) { return h.topic; }), loadHist().length]'), [['Volcans'], 26]);
+    o.sansErreur();
+  });
+
+  await test('Suppressions : devoir, paquet, historique → « Annuler » remet tout', async () => {
+    await o.ev('window._dv0 = JSON.stringify(devoirs); devoirs = [{ id: 1, mat: "A", desc: "a", due: "", date: "?", done: false }, { id: 2, mat: "B", desc: "b", due: "", date: "?", done: false }]; saveDv(); delDv(1)');
+    egal(await o.ev('devoirs.map(function(d) { return d.id; })'), [2]);
+    await toucherAnnuler();
+    egal(await o.ev('JSON.parse(localStorage.getItem("sk_dv")).map(function(d) { return d.id; })'), [1, 2], 'devoir');
+    await o.ev('devoirs = JSON.parse(_dv0); saveDv(); renderDevoirs()');
+    await videRev();
+    await o.ev('saveRevDeck("Un", [{ q: "a", a: "b" }]); deleteRevDeck(loadDecks()[0].id)');
+    egal(await paquets(), []);
+    await toucherAnnuler();
+    egal(await paquets(), ['Un'], 'paquet');
+    await o.ev('addToHist("fiche", "F1", "Fiche", "x"); 1'); await pause(5);
+    await o.ev('addToHist("fiche", "F2", "Fiche", "y"); clearHist()');
+    egal(await o.ev('loadHist().length'), 0);
+    await o.capture('annuler');
+    await toucherAnnuler();
+    egal(await o.ev('loadHist().map(function(h) { return h.topic; })'), ['F2', 'F1'], 'historique');
+    o.sansErreur();
+  });
+
+  await test('Contrôle : « Refaire le planning » demande avant de décocher les tâches', async () => {
+    o.dialogues = []; o.ia.push(iaTexte('JOUR 1 | A\n- tâche'), iaTexte('JOUR 1 | A\n- tâche'));
+    await o.ev('window._ct0 = localStorage.getItem("sk_ctrl"); vcSave([{ id: "ct", mat: "Maths", date: vcYmd(vcAddDays(new Date(), 3)), sujets: [], plan: "x", done: {} }]); vcRefairePlan("ct"); 1');
+    await o.attendre('!_vcGen.ct', 4000);
+    egal(o.dialogues.length, 0, 'rien de coché');
+    await o.ev('var c = vcGet("ct"); c.done = { "0-0": true }; vcPut(c); vcRefairePlan("ct"); 1');
+    await o.attendre('!_vcGen.ct', 4000);
+    egal(o.dialogues.length, 1, 'question posée');
+    await o.ev('_ct0 === null ? localStorage.removeItem("sk_ctrl") : localStorage.setItem("sk_ctrl", _ct0); renderDevoirs()');
+    o.sansErreur();
+  });
+
+  await test('Scan : fiche et flashcards enregistrées, même si la fenêtre est fermée avant la fin', async () => {
+    await videRev();
+    await o.ev('openScanCours(); scanImageData = { full: "data:image/jpeg;base64,AAAA" }; 1');
+    o.ia.push(iaTexte('TITRE: Les séismes\n' + CARTES(3)), iaTexte(FICHE));
+    await o.ev('scanGenerate("flash")');
+    egal(await paquets(), ['Les séismes']);
+    vrai(await o.ev('/Enregistré/.test(document.getElementById("scan-result").textContent)'), 'pas de confirmation');
+    await o.capture('scan-flashcards');
+    await o.ev('var p = scanGenerate("fiche"); closeScanCours(); p');
+    egal(await o.ev('loadHist().map(function(h) { return h.type + ":" + h.topic; })'), ['fiche:Volcans', 'flashcards:Les séismes']);
+    egal(await o.ev('document.getElementById("scan-result").innerHTML'), '', 'affiché dans une fenêtre fermée');
+    o.sansErreur();
+  });
+
+  await test('Quiz vocal : micro refusé → réponse écrite, un point par question, Passer, Rejouer', async () => {
+    await o.ev('window._SR = window.webkitSpeechRecognition; window.SpeechRecognition = undefined; window.webkitSpeechRecognition = function() { var s = this; s.stop = function() {}; s.start = function() { setTimeout(function() { s.onerror({ error: "not-allowed" }); s.onend(); }, 0); }; }; openVocalQuiz(); document.getElementById("vq-topic").value = "Les volcans"; 1');
+    o.ia.push(iaTexte(CARTES(3)));
+    await o.ev('startVQ()');
+    await o.ev('toggleVocalAnswer()'); await pause(50);
+    vrai(await o.ev('/micro est bloqué.*écris/.test(document.getElementById("vq-transcript").textContent)'), 'pas d\'explication');
+    await o.capture('quiz-vocal-micro');
+    o.ia.push(iaTexte('CORRECT. Oui.')); o.appelsIA = [];
+    await o.ev('document.getElementById("vq-ecrire").value = "r1"; vqSendAnswer(); vqSendAnswer(); toggleVocalAnswer(); 1');
+    await o.attendre('document.getElementById("vq-next-btn").style.display === "block"', 4000);
+    await o.ev('vqSendAnswer()');
+    egal([o.appelsIA.length, await o.ev('vqOk')], [1, 1], 'corrections, points');
+    await o.ev('vqNext(); vqPasser(); vqNext()');
+    o.ia.push(iaErreur(500, 'panne'));
+    await o.ev('document.getElementById("vq-ecrire").value = "r3"; vqSendAnswer(); 1');
+    await o.attendre('document.getElementById("vq-next-btn").style.display === "block"', 4000);
+    await o.ev('vqNext()');
+    vrai(await o.ev('/50%[^]*1 \\/ 2 correctes \\(1 non corrigée\\)/.test(document.getElementById("vq-content").textContent)'), 'score : ' + await o.ev('document.getElementById("vq-content").textContent'));
+    o.ia.push(iaTexte(CARTES(2)));
+    await o.ev('Array.from(document.querySelectorAll("#vq-content button")).filter(function(b) { return b.textContent === "Rejouer"; })[0].click(); 1');
+    await o.attendre('!!document.getElementById("vq-ecrire") && vqCards.length === 2 && vqIdx === 0', 4000, 'Rejouer ne relance pas');
+    await o.ev('closeVocalQuiz(); window.webkitSpeechRecognition = _SR; 1');
+    o.sansErreur();
+  });
+
+  await test('Quiz vocal : micro muet, bloqué ou interrompu → toujours un message, réponse écrite possible', async () => {
+    /* fausse dictee pilotee par window._srJoue ; les longs delais (5 s, 12 s) sont raccourcis 50 fois */
+    await o.ev('window._SR = window.webkitSpeechRecognition; window._st = window.setTimeout; window.SpeechRecognition = undefined;' +
+      'window.setTimeout = function(f, d) { return _st(f, d >= 5000 ? d / 50 : d); };' +
+      'window._srN = 0; window.webkitSpeechRecognition = function() { this.stop = this.abort = function() {}; this.start = function() { var s = this; _srN++; _st(function() { _srJoue(s); }, 0); }; }; openVocalQuiz(); document.getElementById("vq-topic").value = "Les volcans"; 1');
+    o.ia.push(iaTexte(CARTES(3)));
+    await o.ev('startVQ()');
+    const joue = async (srJoue, ms) => { await o.ev('_srN = 0; _srJoue = ' + srJoue + '; toggleVocalAnswer(); 1'); await pause(ms); return o.ev('document.getElementById("vq-transcript").textContent'); };
+    const muet = 's.onstart(); s.onerror({ error: "no-speech" }); s.onend();';
+    try {
+      let t = await joue('function() {}', 20);
+      vrai(/démarre/.test(t), 'rien au premier appui : ' + t);
+      await pause(200); t = await o.ev('document.getElementById("vq-transcript").textContent');
+      vrai(/ne démarre pas.*Chrome.*écris/.test(t), 'micro qui ne démarre pas : ' + t);
+      await o.capture('quiz-vocal-micro-muet');
+      t = await joue('function(s) { s.onerror({ error: "aborted" }); s.onend(); }', 50);
+      vrai(/autre app.*écris/.test(t), 'interrompu : ' + t);
+      t = await joue('function(s) { s.onend(); }', 50);
+      vrai(/ne marche pas.*écris/.test(t), 'arrêté sans erreur : ' + t);
+      t = await joue('function(s) { ' + muet + ' }', 500);
+      vrai(/entends rien.*écris/.test(t), 'silence : ' + t);
+      egal(await o.ev('_srN'), 2, 'écoutes relancées');
+      t = await joue('function(s) { s.onstart(); }', 400);
+      vrai(/entends rien/.test(t), 'écoute sans aucune nouvelle : ' + t);
+      /* demande d'acces acceptee tard, puis une phrase, puis le silence : la reponse est gardee */
+      t = await joue('function(s) { if (_srN > 1) { ' + muet + ' return; } _st(function() { s.onstart(); s.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: "le magma" }], { isFinal: true })] }); s.onend(); }, 200); }', 900);
+      vrai(/Vérifie ta réponse/.test(t), 'après une phrase : ' + t);
+      egal(await o.ev('document.getElementById("vq-ecrire").value + "|" + document.getElementById("vq-mic-btn").classList.contains("listening")'), 'le magma|false');
+      await o.ev('vqPasser()');
+      egal(await o.ev('getComputedStyle(document.getElementById("vq-next-btn")).display !== "none"'), true, 'Passer');
+    } finally { await o.ev('window.setTimeout = _st; closeVocalQuiz(); window.webkitSpeechRecognition = _SR; 1'); }
+    o.sansErreur();
+  });
+
   await test('IA : le niveau est ajouté partout sauf avec { noNiveau: true }', async () => {
     o.ia.push(iaTexte('a'), iaTexte('b'));
     o.appelsIA = [];
@@ -1264,6 +1434,16 @@ async function testsFonctions(o) {
     await f('\\cos(x) \\pm 1, \\left(3\\right)', 'cos(x) ± 1, (3)');
     await f('```\na_1 = x^2\n```', '```\na_1 = x^2\n```');
     await f('ça coûte 5$ ou 10$, mon_fichier_2', 'ça coûte 5$ ou 10$, mon_fichier_2');
+  });
+
+  await test('Flashcards : une barre |x| dans une carte ne la coupe pas', async () => {
+    const T = '| Question | Réponse |\n| --- | --- |\n';
+    const c = async t => (await o.ev('parseFlashCards(' + JSON.stringify(T + t) + ', 5)')).map(x => [x.q, x.a]);
+    egal(await c('| Que vaut |−5| ? | 5 |'), [['Que vaut |−5| ?', '5']]);
+    egal(await c('| Que vaut \\|−5\\| ? | \\|x\\| = 5 |'), [['Que vaut |−5| ?', '|x| = 5']]);
+    egal(await c('| Définition ? | |x| = x si x ≥ 0 |'), [['Définition ?', '|x| = x si x ≥ 0']]);
+    egal(await c('|a|b|\n| **c** | d |'), [['a', 'b'], ['c', 'd']]);
+    vrai(/<td>Que vaut \|−5\| \?<\/td><td>5<\/td>/.test(await o.ev('mdToHtml(' + JSON.stringify(T + '| Que vaut |−5| ? | 5 |') + ')')), 'affichage du tableau');
   });
 
   await test('Sécurité : le texte de l\'IA ou de l\'élève ne peut pas injecter de HTML', async () => {

@@ -228,7 +228,14 @@ function toggleDv(id) {
     if (dc) dc.textContent = dvActiveCount();
   }
 }
-function delDv(id) { devoirs = devoirs.filter(d => d.id !== id); saveDv(); renderDevoirs(); updateHomeStats(); }
+function delDv(id) {
+  var i = devoirs.findIndex(function(d) { return d.id === id; });
+  if (i < 0) return;
+  var d = devoirs.splice(i, 1)[0];
+  var maj = function() { saveDv(); renderDevoirs(); updateHomeStats(); };
+  maj();
+  toastAnnuler('Devoir supprimé', function() { devoirs.splice(Math.min(i, devoirs.length), 0, d); maj(); });
+}
 function filterDone() { dvShowDone = !dvShowDone; renderDevoirs(); }
 
 /* ── SWIPE POUR MARQUER FAIT (avec résistance + retour si < moitié) ── */

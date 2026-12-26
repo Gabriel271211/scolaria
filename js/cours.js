@@ -825,10 +825,7 @@ function mcGenerer(type) {
   closeMesCours();
   goSec('s-revisions', document.querySelector('.nav-btn[onclick*=s-revisions]'));
   setTimeout(function() {
-    var inp = document.getElementById('rev-topic'); if (inp) inp.value = c.titre || 'Mon cours';
-    if (!revCoursOn) revToggleCours();
-    var ta = document.getElementById('rev-cours-txt'); if (ta) ta.value = c.texte;
-    revPickType(type);
+    revDepuisCours((c.titre || 'Mon cours').trim(), c.texte, type);
   }, 150);
 }
 function mcInterroger() {
@@ -854,22 +851,36 @@ function mcRenderRev() {
       }).join('') + '</div>'
     : '<div class="mc-vide" onclick="openScanCours()">📷 Scanne ton cahier : ScolarIA recopie ton cours pour le garder et le modifier.</div>';
 }
+/* Photo d'un cours -> fiche ou flashcards, rangees comme celles de Revisions (paquets, historique) */
+var _scanNum = 0;   /* change quand la fenetre est fermee : le resultat est garde, mais n'est plus affiche ici */
 async function scanGenerate(type) {
   if(!scanImageData){toast('Charge une image d\'abord');return;}
+  var num=_scanNum, fiche=type==='fiche';
   var res=document.getElementById('scan-result');
   var acts=document.getElementById('scan-actions'); if(acts) acts.style.display='none';
   res.innerHTML='<div class="rev-loading" style="padding:30px 0"><div class="rev-spin"></div><div class="rev-loading-txt">ScolarIA analyse ton cours...</div></div>';
-  var prompt=type==='fiche'
-    ?'Voici la photo d\'un cours. Transcris et génère une fiche de révision structurée (titre, notions clés, définitions, exemples). Niveau '+getClasse()+'.'
-    :'Voici la photo d\'un cours. Génère 8 flashcards | Question | Réponse | sous forme de tableau markdown ---|--- à partir de ce cours.';
+  var prompt=fiche
+    ?'Voici la photo d\'un cours. Fais une fiche de révision basée UNIQUEMENT sur ce cours, au FORMAT FICHE (##FICHE##, TITRE:, MATIERE:, SECTION:, RETENIR:, ##FINFICHE##). Niveau '+getClasse()+'.'
+    :'Voici la photo d\'un cours. Génère 8 flashcards basées UNIQUEMENT sur ce cours.\nFORMAT OBLIGATOIRE, rien d\'autre :\nTITRE: sujet du cours (court)\n| Question | Réponse |\n| --- | --- |\n| ... | ... |\n'+FLASH_BARRE;
   try{
-    var reply=await callGroqVision([{role:'user',content:[
+    var reply=await callGroqVision([{role:'system',content:SCOLARIA_SYSTEM},{role:'user',content:[
       {type:'image_url',image_url:{url:scanImageData.full}},
       {type:'text',text:prompt}
     ]}],2000,{niveau:'revision'});
-    res.innerHTML='<div class="rev-ia-result">'+mdToHtml(reply)+'</div>';
+    var nom=((reply.match(/^\W*TITRE\W*:\s*(.+)$/im)||[])[1]||'').replace(/[*#\[\]]/g,'').trim().slice(0,60)||'Cours scanné';
+    var cards=fiche?[]:parseFlashCards(reply,20);
+    if(!fiche&&!cards.length) throw new Error('Les flashcards n\'ont pas pu être créées. Réessaie, avec une photo bien nette.');
+    var ici=num===_scanNum;
+    if(fiche) compterFiche(); else nom=saveRevDeck(nom,cards);
+    revVersHist(fiche?'fiche':'flashcards',nom,fiche?'Fiche':'Flashcards',reply,false);
+    markActivity();
+    if(!ici){revPretAilleurs(fiche?'Fiche':'Flashcards',nom);return;}
+    renderRevDecks();
+    res.innerHTML='<div class="vc-hint" style="text-align:center;margin:4px 0 8px">✅ Enregistré : tu le retrouveras '+(fiche?'dans l\'historique':'dans Révisions et dans l\'historique')+'</div>'+
+      (fiche?parseFicheV2(reply,nom):'<div class="rev-ia-result">'+mdToHtml(reply.replace(/^\W*TITRE\W*:.*$/im,''))+'</div>');
     if(acts)acts.style.display='block';
   }catch(e){
+    if(num!==_scanNum){toast('Scan : '+e.message,4000);return;}
     res.innerHTML='<div class="rev-err-box">'+esc(e.message)+'<br><button onclick="scanGenerate(\''+type+'\')">Réessayer</button></div>';
     if(acts)acts.style.display='block';
   }

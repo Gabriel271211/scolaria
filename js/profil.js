@@ -155,7 +155,7 @@ async function changePassword() {
   if (np !== nc)  { _secMsg('Les mots de passe ne correspondent pas.', false); return; }
   if (!_supa || !currentUser) { _secMsg('Pas de connexion au compte pour le moment. Réessaie plus tard.', false); return; }
   var res = await _supa.auth.updateUser({ password: np });
-  if (res.error) { _secMsg(res.error.message, false); }
+  if (res.error) { _secMsg(_supaErrMsg(res.error.message), false); }
   else {
     _secMsg('Mot de passe changé avec succès !', true);
     document.getElementById('sec-pass-new').value     = '';

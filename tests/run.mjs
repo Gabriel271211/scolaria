@@ -1050,6 +1050,102 @@ async function testsNavigateur(nav, base) {
     vrai(/connexion/i.test(await o.ev('callGroq([{ role: "user", content: "x" }]).then(null, ' + err + ')')), 'réseau coupé');
   });
 
+  /* ── Chat : pannes, nouveau chat, cartes, interro (audit déc. 2026, lot 2) ── */
+  const dire = t => o.ev('document.getElementById("chat-input").value = ' + JSON.stringify(t) + '; sendChat(); 1');
+  const champ = () => o.ev('document.getElementById("chat-input").value');
+  const libre = (quoi = 'chat pas libéré') => o.attendre('!_chatBusy && !_cqPrep', 6000, quoi);
+  const QUESTIONS = 'Q: Un ?\nR: un\nQ: Deux ?\nR: deux\nQ: Trois ?\nR: trois';
+  const lancerInterro = async () => {
+    o.ia.push(iaTexte(QUESTIONS));
+    await o.ev('newChat(); cqStart({ sujet: "les nombres", nb_questions: 3 }, addMsg("", "ai thinking"), "Interroge-moi"); 1');
+    await o.attendre('_cq && _cq.attente', 5000, 'interro pas lancée');
+  };
+
+  await test('Chat : réponse figée en route → erreur, chat libéré, question rendue', async () => {
+    await o.ev('newChat(); window._vraiFetch = window.fetch; window._silence = GROQ_SILENCE_MS; GROQ_SILENCE_MS = 400; window.fetch = function() {' +
+      'return Promise.resolve(new Response(new ReadableStream({ start: function(c) { c.enqueue(new TextEncoder().encode(\'data: {"choices":[{"delta":{"content":"Début"}}]}\\n\\n\')); } }), { status: 200 })); }; 1');
+    try {
+      await dire('Une question');
+      await libre();
+      vrai(await o.ev('/arrêtée en route/.test(document.getElementById("chat-msgs").textContent)'), 'pas de message');
+      egal(await champ(), 'Une question', 'texte rendu');
+      egal(await o.ev('chatHistory.length'), 0, 'historique');
+    } finally { await o.ev('window.fetch = _vraiFetch; GROQ_SILENCE_MS = _silence; document.getElementById("chat-input").value = ""'); }
+    o.sansErreur();
+  });
+
+  await test('Chat : « Nouveau chat » pendant une réponse → l\'ancienne ne revient pas', async () => {
+    let finir; const attente = new Promise(r => { finir = r; });
+    o.ia.push(async () => { await attente; return iaFlux('Ancienne réponse'); }, iaFlux('Nouvelle réponse'));
+    await dire('Ancienne question');
+    await pause(150);
+    await o.ev('newChat()');
+    await dire('Nouvelle question');
+    await o.attendre('chatHistory.length === 2', 5000, 'nouvelle réponse absente');
+    finir(); await pause(400);
+    egal(await o.ev('chatHistory.map(function(m) { return m.content; })'), ['Nouvelle question', 'Nouvelle réponse']);
+    vrai(!(await o.ev('/Ancienne/.test(document.getElementById("chat-msgs").textContent)')), 'ancienne conversation affichée');
+    o.sansErreur();
+  });
+
+  await test('Chat : chaque carte ouvre SA fiche, même après rechargement de la conversation', async () => {
+    const fiche = n => '##FICHE##\nTITRE:' + n + '\nMATIERE:maths\nSECTION:Formule\n• contenu ' + n + '\n##FINFICHE##';
+    await o.ev('newChat()');
+    for (const n of ['Pythagore', 'Thalès']) { o.ia.push(iaTexte(fiche(n))); await dire('Fais une fiche sur ' + n); await pause(50); await libre(); }
+    const ouvre = i => o.ev('(function() { document.querySelectorAll("#chat-msgs .rev-result-preview")[' + i + '].click(); var t = document.getElementById("rev-fs-body").textContent; closeRevFullscreen(); return /contenu (\\S+)/.exec(t)[1]; })()');
+    egal([await ouvre(0), await ouvre(1)], ['Pythagore', 'Thalès'], 'avant rechargement');
+    await o.ev('document.querySelectorAll("#chat-msgs .chat-carte-fav")[0].click()');
+    egal(await o.ev('loadHist().filter(function(h) { return h.fav; }).map(function(h) { return h.topic; })'), ['Pythagore'], 'favori');
+    await o.ev('loadChatLS()');
+    egal([await ouvre(0), await ouvre(1)], ['Pythagore', 'Thalès'], 'après rechargement');
+    vrai(!(await o.ev('/##FICHE##/.test(document.getElementById("chat-msgs").textContent)')), 'balises visibles');
+    await o.capture('chat-cartes');
+    o.sansErreur();
+  });
+
+  await test('Chat : IA en panne → message en français, texte rendu, recherche internet non décomptée', async () => {
+    await o.ev('newChat(); localStorage.removeItem("sk_web")');
+    o.ia.push(iaErreur(502, 'Bad gateway'));
+    await dire('Ma longue question'); await pause(50); await libre();
+    egal(await champ(), 'Ma longue question');
+    o.ia.push('echec');
+    await o.ev('setWebMode(true)');
+    await dire('Ma recherche'); await pause(50); await libre();
+    egal([await champ(), await o.ev('webUsedToday()'), await o.ev('_webMode')], ['Ma recherche', 0, true]);
+    await o.ev('setWebMode(false); document.getElementById("chat-input").value = ""');
+    const msgs = await o.ev('[["The model `x` does not exist", 404], ["Internal error", 500], ["Failed to call a function", 400]].map(function(c) { return _iaErrMsg(c[0], c[1]); }).concat(_supaErrMsg("New password should be different from the old password."), _supaErrMsg("Weird english error"))');
+    vrai(msgs.every(m => !/model `|error|failed|should|weird/i.test(m)), 'anglais : ' + JSON.stringify(msgs));
+    o.ia.push({ status: 429, json: { error: { message: 'per day', code: 'quota_eleve' } } });
+    vrai(/limite du jour/.test(await o.ev('callGroq([{ role: "user", content: "x" }]).then(null, function(e) { return e.message; })')), 'quota de l\'élève');
+    o.sansErreur();
+  });
+
+  await test('Interro : panne de correction non comptée, « Fin de… » est une réponse, « stop » arrête', async () => {
+    await lancerInterro();
+    o.ia.push(iaErreur(500, 'panne'));
+    await dire('Fin de la guerre froide');
+    await o.attendre('_cq && _cq.i === 1 && _cq.attente', 5000, 'interro arrêtée ou bloquée');
+    o.ia.push(iaTexte('CORRECT. Oui.'));
+    await dire('deux');
+    await o.attendre('_cq && _cq.i === 2 && _cq.attente', 5000, 'question 3 absente');
+    await dire('stop');
+    egal(await o.ev('[_cq, Array.from(document.querySelectorAll(".cq-score")).pop().textContent]'), [null, '1/1'], 'score');
+    egal(await o.ev('["stop", "Arrête", "fin.", "arrête l\'interro", "stop stp", "j\'arrête", "fin de l\'Empire", "arrêter la guerre", "fin du quiz de César"].map(function(t) { return CQ_STOP.test(t); })'),
+      [true, true, true, true, true, true, false, false, false]);
+    o.sansErreur();
+  });
+
+  await test('Interro : double appui sur « Nouvelles questions » → une seule génération', async () => {
+    o.ia.length = 0;
+    o.ia.push(async () => { await pause(300); return iaTexte(QUESTIONS); });
+    o.appelsIA = [];
+    await o.ev('cqRefaire(); cqRefaire(); 1');
+    await o.attendre('_cq && _cq.attente', 5000, 'interro pas relancée');
+    egal(o.appelsIA.length, 1, 'appels à l\'IA');
+    await o.ev('cqStop(); newChat()');
+    o.sansErreur();
+  });
+
   await test('IA : le niveau est ajouté partout sauf avec { noNiveau: true }', async () => {
     o.ia.push(iaTexte('a'), iaTexte('b'));
     o.appelsIA = [];
@@ -1110,7 +1206,12 @@ async function testsFonctions(o) {
       ['le siècle des Lumières', 'Histoire-Geo'], ['la Révolution française', 'Histoire-Geo'], ['le théorème de Pythagore', 'Maths'],
       ['résoudre une équation du premier degré', 'Maths'], ['l\'énergie cinétique', 'Physique-Chimie'], ['la photosynthèse', 'SVT'],
       ['l\'accord du participe passé', 'Francais'], ['le present perfect', 'Anglais'], ['la conscience et la liberté', 'Philosophie'],
-      ['les ions et le pH', 'Physique-Chimie'], ['la mitose et la méiose', 'SVT'], ['une boucle en Python', 'NSI']
+      ['les ions et le pH', 'Physique-Chimie'], ['la mitose et la méiose', 'SVT'], ['une boucle en Python', 'NSI'],
+      ['Les droites parallèles', 'Maths'], ['Les trois états de la matière', 'Physique-Chimie'], ['Zone de subduction', 'SVT'], ['Le désert', 'Histoire-Geo'],
+      ['les angles alternes-internes', 'Maths'], ['le cercle', 'Maths'], ['le système solaire', 'Physique-Chimie'], ['le passé composé', 'Francais'],
+      ['ser et estar', 'Espagnol'], ['les droits de l\'homme', 'Histoire-Geo'], ['l\'expérience de Mendel et les allèles', 'SVT'], ['la monarchie absolue de Louis XIV', 'Histoire-Geo'],
+      ['les philosophes des Lumières', 'Histoire-Geo'], ['la reproduction des plantes', 'SVT'], ['l\'offre et la demande', 'SES'], ['le volume d\'un cylindre', 'Maths'],
+      ['les figures de style', 'Francais'], ['aide-moi à préparer mon exposé', ''], ['il parle de ses amis', ''], ['bonjour, comment ça va ?', '']
     ];
     const r = await o.ev('(' + JSON.stringify(cas) + ').filter(function(c) { return detectMat(c[0]) !== c[1]; }).map(function(c) { return c[0] + " → " + detectMat(c[0]) + " (attendu " + c[1] + ")"; })');
     egal(r, [], 'mauvaises matières');
@@ -1127,6 +1228,26 @@ async function testsFonctions(o) {
     const r = await o.ev('(function() { var h = chatHistory; chatHistory = []; for (var i = 0; i < 30; i++) chatHistory.push({ role: i % 2 ? "assistant" : "user", content: "x".repeat(3000) });' +
       'var out = chatHistIA(12); chatHistory = h; return [out.length, out.reduce(function(t, m) { return t + m.content.length; }, 0), CHAT_HIST_MAX + CHAT_MSG_MAX + 10]; })()');
     vrai(r[0] >= 1 && r[1] <= r[2], 'messages ' + r[0] + ', caractères ' + r[1] + ' (max ' + r[2] + ')');
+  });
+
+  await test('Réponses de l\'IA lisibles : listes, multiplications, code, formules', async () => {
+    const md = async (t, attendu) => egal(await o.ev('mdToHtml(' + JSON.stringify(t) + ')'), attendu, t);
+    await md('1. a\n\n2. b\n\n3. c', '<ol><li>a</li><li>b</li><li>c</li></ol>');
+    await md('1. a\n- x\n2. b', '<ol><li>a</li></ol><ul><li>x</li></ul><ol start="2"><li>b</li></ol>');
+    await md('• a\n• b', '<ul><li>a</li><li>b</li></ul>');
+    await md('2*3*4 et a * b * c', '<p>2*3*4 et a * b * c</p>');
+    await md('un *mot* et **gras** et `a*b*c`', '<p>un <em>mot</em> et <strong>gras</strong> et <code>a*b*c</code></p>');
+    await md('```python\nif a < b:\n    x = 2*3*4\n```', '<pre><code>if a &lt; b:\n    x = 2*3*4</code></pre>');
+    const f = async (t, attendu) => egal(await o.ev('_cleanMath(' + JSON.stringify(t) + ')'), attendu, t);
+    await f('\\vec{u}', 'u\u20D7');
+    await f('x \\in \\mathbb{R}', 'x ∈ ℝ');
+    await f('\\frac{1+\\frac{1}{2}}{x^{2}}', '(1+(1)/(2))/(x²)');
+    await f('$\\sqrt{\\frac{a}{b}}$', '√((a)/(b))');
+    await f('$$E = mc^2$$', 'E = mc²');
+    await f('u_{10} et H_2O, 90^\\circ', 'u₁₀ et H₂O, 90°');
+    await f('\\cos(x) \\pm 1, \\left(3\\right)', 'cos(x) ± 1, (3)');
+    await f('```\na_1 = x^2\n```', '```\na_1 = x^2\n```');
+    await f('ça coûte 5$ ou 10$, mon_fichier_2', 'ça coûte 5$ ou 10$, mon_fichier_2');
   });
 
   await test('Sécurité : le texte de l\'IA ou de l\'élève ne peut pas injecter de HTML', async () => {

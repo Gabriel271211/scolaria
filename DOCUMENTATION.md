@@ -75,6 +75,7 @@ Cible principale : **smartphone Android sous Chrome** (installable comme app PWA
    - Garde le secret `GROQ_API_KEY` côté serveur.
    - Reçoit la requête du client, ajoute l'en-tête `Authorization: Bearer <GROQ_API_KEY>`, et relaie vers l'API Groq. Renvoie tel quel le flux (SSE streaming ou JSON) + en-têtes CORS.
    - **Version durcie (code du dépôt, oct. 2026)** : l'app envoie le jeton de session de l'élève ; la fonction le vérifie auprès de Supabase (`/auth/v1/user`, cache 5 min) et refuse (401) les appels sans élève connecté ; `max_tokens` plafonné à 8000, `n` = 1, demande ≤ 4,5 Mo, outils limités à `function` et `browser_search`. Secret `AUTH_OBLIGATOIRE = 0` pour couper la vérification en urgence. **Se redéploie à la main** (dashboard Supabase → Edge Functions → groq-proxy → Code → coller → Deploy).
+   - **Limite par élève (déc. 2026)** : seuls les modèles de `MODELES` sont acceptés ; chaque demande ajoute son coût estimé (jetons) au compteur du jour de l'élève (table `ia_usage`, fonction `ia_compter`, heure de Paris). Au-delà de `QUOTA_ELEVE` (100 000) → 429 avec le code `quota_eleve` et un message clair dans l'app. **Mise en place, une fois :** 1) SQL Editor → coller `supabase/sql/ia_usage.sql` → Run ; 2) redéployer `groq-proxy`. Sans l'étape 1, l'IA marche mais sans limite.
 
 4. **Edge Function `supprimer-compte`** (RGPD : droit à l'effacement)
    - URL : `https://vefnkztjmodchvmspukh.supabase.co/functions/v1/supprimer-compte` — code dans `supabase/functions/supprimer-compte/index.ts`.

@@ -1109,6 +1109,8 @@ body.dark #hdr-streak-badge { background: #2a2110; border-color: #5a4516; color:
 .msg-ai ol { margin:4px 0 6px 0; padding-left:20px; }
 .msg-ai li { margin-bottom:3px; line-height:1.45; }
 .msg-ai code { background:var(--bg); border-radius:4px; padding:1px 6px; font-family:monospace; font-size:11.5px; }
+.msg-ai pre, .rev-ia-result pre { background:var(--bg); border-radius:8px; padding:10px 12px; margin:7px 0; overflow-x:auto; }
+.msg-ai pre code, .rev-ia-result pre code { background:none; padding:0; font-family:monospace; font-size:12px; white-space:pre; }
 .msg-ai table { border-collapse:collapse; width:100%; margin:7px 0; font-size:12px; border-radius:8px; overflow:hidden; }
 .msg-ai th { background:var(--accent); color:#fff; padding:6px 10px; text-align:left; font-weight:700; font-size:12px; }
 .msg-ai td { border-bottom:1px solid var(--bord); padding:6px 10px; vertical-align:top; }

@@ -130,23 +130,39 @@ var _matRules = {
     "• SECTION:Erreurs frequentes — TypeError, IndexError, boucle infinie, = vs =="
 };
 
-/* Detecter la matière depuis le texte du sujet */
+/* Mots ENTIERS, sans accents : « parallèles » ne contient plus « allèle », « droites » n'est plus « roi »,
+   « désert » n'est plus « ser ». Un mot fini par * accepte toute fin (« probabilit* »).
+   L'ordre compte : les expressions precises d'abord, les mots vagues a la fin. */
+function _mots(liste) {
+  return new RegExp('(?:^|[^a-z0-9])(?:' + liste.split('|').map(function(m) {
+    return m.slice(-1) === '*' ? m.slice(0, -1) + '[a-z]*' : m + '(?:s|x)?';
+  }).join('|') + ')(?![a-z0-9])');
+}
+var DETECT_MAT = [
+  /* 1. expressions qui contiennent un mot d'une autre matiere */
+  ['Physique-Chimie', 'equations? de reaction|equation chimique|puissance electrique|energie*|tension electrique|loi d.ohm|vitesse de la lumiere|annee.lumiere|etats? de la matiere|changements? d.etat|etat (?:solide|liquide|gazeux)|systeme solaire|triangle d.exposition|resistance electrique|force gravitationnelle'],
+  ['SVT', 'zone de (?:subduction|divergence|convergence)|subduction|plaques? (?:lithospherique|tectonique)|arbre (?:phylogenetique|de parente)|respiration cellulaire|reproduction (?:sexuee|humaine|des)|systeme (?:nerveux|immunitaire|digestif)|appareil (?:digestif|respiratoire|reproducteur)|evolution des especes|theorie de l.evolution|selection naturelle|fonctions? (?:du coeur|des reins|de nutrition)'],
+  ['Histoire-Geo', 'droits? de l.homme|declaration des droits|droit de vote|zones? (?:industrielle|economique|urbaine|euro)|espaces? (?:urbain|rura[a-z]*|productif|maritime|mondia[a-z]*)|ligne de front|siecle des lumieres|philosophes? des lumieres|philosophie des lumieres|seconde guerre mondiale|premiere guerre mondiale'],
+  ['Francais', 'passe (?:compose|simple|anterieur)|plus.que.parfait|futur (?:simple|anterieur)|figures? de style|fonctions? grammatica[a-z]*|complements? d.[a-z]+|complements? circonstancie[a-z]*|propositions? (?:subordonnee|relative|principale)|vers et rimes|points? de vue du narrateur|valeurs? du present|racine d.un mot|nature et fonction'],
+  ['NSI', 'en python|algorithm*|recursi*|nsi'],
+  /* 2. mots propres a une matiere */
+  ['Anglais', 'anglais*|english|present perfect|past simple|present simple|present continuous|irregular*|vocabulary|grammar|be going to|would|should|modaux'],
+  ['Espagnol', 'espagnol*|espanol|preterito|subjuntivo|ser y estar|ser et estar|ser ou estar|verbe (?:ser|estar|haber)|estar'],
+  ['Maths', 'math|mathematique|algebr*|geometri*|calcul|calculer|equation|fonction|triangle|probabilit*|statisti*|theoreme|pythagore|thales|vecteur|vectoriel*|fraction|puissance|racines? carree*|racine|pgcd|ppcm|ensembles? de nombres|nombres? (?:relatif|decima[a-z]*|rationnel|irrationnel|reel|premier|entier|complexe)|derive|derivee|derivation|suites? (?:numerique|arithm[a-z]*|geom[a-z]*)|integrale|primitive|logarithm*|exponentiel*|trigonom*|cosinus|sinus|tangente|pourcentage|proportionn*|inequation|identites? remarquable|developper|factoris*|valeur absolue|intervalle|perimetre|aire|second degre|discriminant|polynom*|produit scalaire|parabole|mediane|mediatrice|bissectrice|parallelogramme|droites? (?:parallele|perpendiculaire|secante|graduee)|perpendiculaire|angle|cercle|disque|losange|rectangle|carre|trapeze|cylindre|cone|pyramide de base|symetri*|homotheti*|division euclidienne|multiple|diviseur|arithmetique|ecart.type|volume d.un*'],
+  ['Physique-Chimie', 'physique|chimi*|electri*|optique|force|reactions? chimique|transformations? chimique|newton|ohm|vitesse|acceler*|atome|atomique|molecul*|ion|ph|acide|basique|mole|masse volumique|melange|dissolution|solubilit*|solution aqueuse|combustion|circuit|gravitation|poids|signal|signaux sonore|propagation|lentille|spectre|onde|radioactiv*|cinetique|electrolyse|thermodynamique|kepler|planete|intensite du courant|pression atmospherique'],
+  ['Francais', 'conjugaison|conjugu*|grammaire|orthographe|accords? (?:du|de|des|sujet)|participe|imparfait|subjonctif|conditionnel|imperatif|infinitif|verbe|le francais|en francais|cours de francais|francais|roman|poeme|narrateur|narration|ponctuation|registre|tirade|sonnet|theatre|comedie|tragedie|poesie|poete|recit|conte|fable|mythe|argumentati*|dissertation|commentaire compose|explication lineaire|subordonne*|cod|coi|determinant|adjectif|pronom|adverbe|dictee|reecriture|metaphore|personnage|oeuvre integrale|heroine|moliere|victor hugo|homophone|synonyme'],
+  ['SVT', 'svt|biologi*|geologi*|ecosystem*|cellule|cellulaire|organisme|genetique|gene|genotype|phenotype|respiration|digestion|digestif|nutriment|biodiversite|photosynthese|adn|chromosome|allele|immunit*|immunitaire|vaccin*|seisme|sismique|volcan|volcanique|volcanisme|tectonique|puberte|reproduction|nerf|nerveu[a-z]*|neurone|microbe|bacterie|virus|anticorps|meiose|mitose|fossile|muscle|roche|magma|hormone|chaine alimentaire'],
+  ['Histoire-Geo', 'histoire.geo[a-z]*|cours d.histoire|en histoire|guerre|revolution|empire|empereur|siecle|roi|reine|traite|moyen.age|antiquite|colonisation|colonie|colonial*|decolonisation|debarquement|nazi|nazisme|shoah|fascisme|communisme|resistance|occupation|lumieres|renaissance|feodal*|chretiente|islam*|republique|totalitar*|union europeenne|esclavage|napoleon|monarchie|absolutisme|democrati*|citoyen*|emc|laicite|prehistoire|neolithique|egypte|rome antique|grece antique|croisade|louis x[iv]*|hitler|staline|de gaulle|vichy|geograph*|continent|pays|capitale|relief|climat*|population|mondialisation|territoire|amenagement|migration|metropole|littora[a-z]*|desert|developpement durable|urbanisation|frontiere|president'],
+  ['SES', '(?:cours|chapitre|programme|specialite) (?:de )?ses|en ses|sciences economique*|economi*|marche|entreprise|chomage|inflation|inegalites? (?:sociale|economique)|offre et (?:la )?demande|pib|socialisation|classes? sociale'],
+  ['Philosophie', 'philo|philosophi*|philosophe|liberte|conscience|inconscient|verite|bonheur|justice|existence|morale|ethique'],
+  ['NSI', 'python|informatique|programmation|boucle|complexite|html|sql|langage c'],
+  ['Histoire-Geo', 'histoire']
+].map(function(r) { return [r[0], _mots(r[1])]; });
+
+/* Detecter la matière depuis le texte du sujet ('' si on ne sait pas : mieux que la mauvaise) */
 function detectMat(text) {
-  var t = (text || '').toLowerCase();
-  /* expressions de physique qui contiennent des mots de maths : a tester en premier */
-  if (/équation de réaction|equation de reaction|puissance électrique|puissance electrique|énergie|energie|tension électrique|loi d.ohm/.test(t)) return 'Physique-Chimie';
-  if (/math|algèbre|algeb|géomét|geomet|calcul|équation|equation|fonction|triangle|probabilit|statist|théorème|theoreme|pythagore|thales|vecteur|fraction|puissance|racine|pgcd|ppcm/.test(t)) return 'Maths';
-  if (/ensembles? de nombres|nombres? (relatif|décima|decima|rationnel|irrationnel|réel|reel|premier|entier|complexe)|dérivé|derive|dérivation|derivation|suites? (numérique|arithm|géom|geom)|intégrale|integrale|primitive|logarithme|exponentielle|trigonom|cosinus|sinus|tangente|pourcentage|proportionnalit|inéquation|inequation|identités? remarquable|développer|developper|factoris|valeur absolue|intervalle|périmètre|perimetre|second degré|discriminant|polynôme|polynome|produit scalaire|parabole|médiane|mediane|parallélogramme|parallelogramme|\baires?\b/.test(t)) return 'Maths';
-  if (/physique|chimie|électri|electri|optique|\bforces?\b|réaction chimique|reaction chimique|transformation chimique|newton|résistance électrique|resistance electrique|\bohms?\b|vitesse|accélér|acceler|atome|molécule|molecule|\bions?\b|\bph\b|\bacides?\b|basique|\bmoles?\b|masse volumique|mélange|melange|dissolution|solubilit|changements? d.état|combustion|circuit|gravitation|\bpoids\b|signal|propagation|vitesse de la lumière|année.lumière|lentille|spectre|\bondes?\b|radioactiv|cinétique|cinetique|électrolyse|thermodynamique|kepler/.test(t)) return 'Physique-Chimie';
-  if (/conjugaison|grammaire|orthographe|accord|participe|imparfait|subjonctif|conditionnel|impératif|infinitif|verbe|français\b|figures? de style|roman|poème|narrateur|ponctuation|registre|tirade|sonnet|théâtre|theatre|comédie|comedie|tragédie|tragedie|poésie|poesie|poète|poete|récit|recit|\bcontes?\b|fable|mythe|argumentati|dissertation|commentaire|explication linéaire|subordonnée|subordonnee|complément d|\bcod\b|\bcoi\b|déterminant|determinant|adjectif|pronom|adverbe|dictée|dictee|réécriture|reecriture|métaphore|metaphore|personnage|œuvre intégrale|héroïne|heroine/.test(t)) return 'Francais';
-  if (/histoire|guerre|révolution|empire|siècle|roi|reine|président|traité|moyen.âge|moyen.age|antiquité|colonisation|débarquement|nazisme|shoah|fascisme|communisme|résistance|occupation|lumières|renaissance|réforme|féodal|chrétienté|\bislam|république|totalitar|décolonisation|union européenne|esclavage|napoléon|monarchie|absolutisme|démocratie|citoyenneté|\bemc\b|laïcité|préhistoire|néolithique/.test(t)) return 'Histoire-Geo';
-  if (/géograph|geograph|continent|pays|capitale|relief|climat|population|mondialisation|territoire|aménagement|migration|espace|zone/.test(t)) return 'Histoire-Geo';
-  if (/svt|biologie|écosystème|ecosysteme|cellule|organisme|génétique|genetique|évolution|evolution|respiration|digestion|nutriment|biodiversité|photosynthèse|photosynthese|gène|gene|adn|chromosome|immunit|vaccin|séisme|seisme|volcan|tectonique|plaques lithosph|puberté|reproduction|nerveu|neurone|microbe|bactérie|bacterie|virus|anticorps|méiose|meiose|mitose|fossile/.test(t)) return 'SVT';
-  if (/anglais|english|present perfect|past simple|tense|irregular|vocabulary|grammar|be going to|would|modal|should/.test(t)) return 'Anglais';
-  if (/espagnol|español|presente|pretérito|preterito|futuro|subjuntivo|ser|estar|haber/.test(t)) return 'Espagnol';
-  if (/philo|philosophie|liberté|liberte|conscience|vérité|verite|bonheur|justice|existence|morale|éthique|ethique/.test(t)) return 'Philosophie';
-  if (/\bses\b|sciences.éco|économie|economie|marché|entreprise|emploi|inflation|mondialisation|inégalit|chomage/.test(t)) return 'SES';
-  if (/nsi|python|algorithme|informatique|programme|code|boucle|récursion|recursion|complexité/.test(t)) return 'NSI';
+  var t = String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/g, 'oe').replace(/[’`]/g, "'");
+  for (var i = 0; i < DETECT_MAT.length; i++) if (DETECT_MAT[i][1].test(t)) return DETECT_MAT[i][0];
   return '';
 }
 
@@ -186,23 +202,54 @@ function _supExp(m, inBraces, bare) {
 }
 
 /* gpt-oss ecrit parfois les formules en LaTeX : on les rend lisibles */
+/* Commandes LaTeX -> symbole (sin, cos… : juste le mot, sans la barre) */
+var _SYMB = { rightarrow:'→', longrightarrow:'→', mapsto:'↦', notin:'∉', 'in':'∈', subset:'⊂', cup:'∪', cap:'∩', forall:'∀', exists:'∃',
+  pm:'±', sum:'Σ', 'int':'∫', degree:'°', ldots:'…', dots:'…', cdots:'…', quad:' ', qquad:' ', gamma:'γ', sigma:'σ', rho:'ρ', varphi:'φ', phi:'φ',
+  epsilon:'ε', varepsilon:'ε', omega:'ω', Omega:'Ω', Sigma:'Σ', perp:'⊥', parallel:'∥', equiv:'≡', emptyset:'∅',
+  sin:'sin', cos:'cos', tan:'tan', ln:'ln', log:'log', exp:'exp' };
+var _ENS = { N:'ℕ', Z:'ℤ', D:'𝔻', Q:'ℚ', R:'ℝ', C:'ℂ' };
+function _subInd(i) { return i.split('').map(function(c) { return '₀₁₂₃₄₅₆₇₈₉'.charAt(+c); }).join(''); }
+/* Accolades : de l'interieur vers l'exterieur, pour les fractions imbriquees */
+function _mathAccolades(t) {
+  for (var n = 0, avant; n < 8 && avant !== t; n++) {
+    avant = t;
+    t = t
+      .replace(/\\mathbb\{?([NZDQRC])\}?/g, function(m, l) { return _ENS[l]; })
+      .replace(/\\(?:text|textbf|mathrm|mathbf|mathit|operatorname|boxed)\{([^{}]*)\}/g, '$1')
+      .replace(/\\(?:vec|overrightarrow)\{([^{}]*)\}/g, '$1\u20D7')
+      .replace(/\^\{?\\circ\}?/g, '°')
+      .replace(/_\{(\d+)\}/g, function(m, i) { return _subInd(i); })
+      .replace(/_\{([^{}]*)\}/g, function(m, i) { return /^\w$/.test(i) ? '_' + i : '_(' + i + ')'; })
+      .replace(/\^\{([^{}]*)\}|\^(-?\d+)/g, _supExp)
+      .replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1)/($2)')
+      .replace(/\\sqrt\{([^{}]*)\}/g, '√($1)');
+  }
+  return t;
+}
+/* Les blocs de code (```) ne sont pas des formules : on n'y touche pas */
 function _cleanMath(t) {
   if (!t) return t;
-  return t
+  return t.split(/(```[\s\S]*?(?:```|$))/).map(function(p, i) { return i % 2 ? p : _cleanFormules(p); }).join('');
+}
+function _cleanFormules(t) {
+  t = t
+    .replace(/\\begin\{[a-z]+\*?\}([\s\S]*?)\\end\{[a-z]+\*?\}/g, function(m, c) { return c.replace(/\\\\/g, ' ; ').replace(/&/g, ' '); })
     .replace(/\\[()\[\]]/g, '')
-    .replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1)/($2)')
-    .replace(/\\sqrt\{([^{}]*)\}/g, '√($1)')
-    .replace(/\^\{([^{}]*)\}|\^(-?\d+)/g, _supExp)
+    .replace(/\$\$([^$]+)\$\$/g, '$1')
+    .replace(/\$([^$\n]*[\\^_=][^$\n]*)\$/g, '$1')
+    .replace(/(^|[^A-Za-z0-9_])([A-Za-z])_(\d+)(?![a-z_])/g, function(m, a, l, i) { return a + l + _subInd(i); });
+  return _mathAccolades(t)
     .replace(/\\times/g, '×').replace(/\\cdot/g, '·').replace(/\\div/g, '÷')
     .replace(/\\leq?(?![a-z])/g, '≤').replace(/\\geq?(?![a-z])/g, '≥').replace(/\\neq(?![a-z])/g, '≠')
     .replace(/\\approx/g, '≈').replace(/\\pi(?![a-z])/g, 'π')
-    .replace(/\\left|\\right/g, '')
+    .replace(/\\(?:left|right)(?![a-z])/g, '')
     .replace(/\\lim_\{([^{}]*)\}/g, 'lim($1) ').replace(/\\lim(?![a-z])/g, 'lim')
     .replace(/\\(Longrightarrow|Rightarrow|implies)/g, '⇒').replace(/\\(Leftrightarrow|iff)/g, '⇔')
     .replace(/\\Delta(?![a-z])/g, 'Δ').replace(/\\to(?![a-z])/g, '→').replace(/\\infty/g, '∞')
     .replace(/\\(alpha|beta|theta|lambda|mu)(?![a-z])/g, function(m, g) { return { alpha:'α', beta:'β', theta:'θ', lambda:'λ', mu:'µ' }[g]; })
-    .replace(/\\[,;!]/g, ' ')
-    .replace(/\\text\{([^{}]*)\}/g, '$1');
+    .replace(/\\([A-Za-z]+)/g, function(m, g) { return _SYMB.hasOwnProperty(g) ? _SYMB[g] : m; })
+    .replace(/\\([%{}])/g, '$1')
+    .replace(/\\[,;!]/g, ' ');
 }
 
 /* opts.noNiveau : pas de bloc niveau (formats stricts)
@@ -234,6 +281,24 @@ async function _groqJeton() {
   return SUPA_ANON;
 }
 var GROQ_TIMEOUT_MS = 90000;
+var GROQ_SILENCE_MS = 25000;   /* reponse affichee au fur et a mesure : silence maximum entre deux morceaux */
+var AI_COUPEE_MSG = 'La réponse s\'est arrêtée en route. Vérifie ta connexion et réessaie.';
+/* Erreur technique (Groq / proxy, en anglais) -> phrase simple. Le detail reste dans la console. */
+function _iaErrMsg(msg, status) {
+  msg = String(msg || '');
+  console.warn('IA (' + (status || '?') + ') :', msg);
+  if (/reduce the length|context.length|too large|too long|trop grosse/i.test(msg)) return AI_TROP_LONG_MSG;
+  if (/image/i.test(msg)) return 'Je n\'arrive pas à lire cette photo. Essaie avec une autre.';
+  if (/model|modele/i.test(msg) && /exist|decommission|not.found|no longer|autorise/i.test(msg)) return 'L\'IA de ScolarIA a besoin d\'une mise à jour. Réessaie plus tard.';
+  if (status >= 500 || /over capacity|unavailable|internal/i.test(msg)) return 'L\'IA est en panne pour le moment. Réessaie dans quelques minutes.';
+  return 'L\'IA n\'a pas pu répondre. Réessaie dans un instant.';
+}
+/* Corps JSON d'une reponse ; toute erreur du service est levee avec un message clair */
+async function _groqJson(res) {
+  var data = null; try { data = await res.json(); } catch(e) {}
+  if (!data || data.error || !res.ok) throw new Error(_iaErrMsg(data && data.error && data.error.message, res.status));
+  return data;
+}
 var AI_TROP_LONG_MSG = 'Ta demande est trop longue pour ScolarIA : raccourcis ton texte (ou commence un nouveau chat) et réessaie.';
 async function _groqFetch(payload) {
   var jeton = await _groqJeton();
@@ -249,6 +314,8 @@ async function _groqFetch(payload) {
         body: JSON.stringify(payload),
         signal: ctrl ? ctrl.signal : undefined
       });
+      /* hors streaming, le delai couvre aussi la lecture du texte (elle peut se figer en route) */
+      if (!payload.stream) res = new Response(await res.text(), { status: res.status });
     } catch(e) {
       clearTimeout(tm);
       if (e && e.name === 'AbortError') throw new Error('ScolarIA met trop de temps à répondre. Réessaie.');
@@ -261,6 +328,11 @@ async function _groqFetch(payload) {
     var info = null; try { info = await res.clone().json(); } catch(e) {}
     var msg = (info && info.error && info.error.message) || '';
     /* demande plus grosse que la limite par minute : attendre ne sert a rien */
+    if (info && info.error && info.error.code === 'quota_eleve') {
+      var eq = new Error('Tu as beaucoup utilisé l\'IA aujourd\'hui : ta limite du jour est atteinte. Elle repart demain.');
+      eq.rateLimit = true;
+      throw eq;
+    }
     if (/request too large|reduce your message size/i.test(msg)) throw new Error(AI_TROP_LONG_MSG);
     var wait = _groqWaitMs(msg);
     if (essai < 2 && wait !== null && wait <= 15000) {
@@ -281,8 +353,7 @@ async function callGroq(messages, maxTok, opts) {
      max_tokens inclut la reflexion de gpt-oss, d'ou la marge ajoutee. */
   var effort = (opts && opts.effort) || ((opts && opts.niveau === 'revision') ? 'medium' : 'low');
   var res = await _groqFetch({ model: AI_TEXT_MODEL, reasoning_effort: effort, max_tokens: (maxTok || 1800) + (effort === 'medium' ? 1500 : 600), messages: messages });
-  var data = await res.json();
-  if (data.error) throw new Error(data.error.message);
+  var data = await _groqJson(res);
   /* gpt-oss peut tout depenser en reflexion et renvoyer un texte vide : on le signale */
   var txt = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
   if (!txt.trim()) throw new Error(AI_EMPTY_MSG);
@@ -292,12 +363,11 @@ async function callGroq(messages, maxTok, opts) {
 /* Photos : essaie chaque modele vision a la suite, meme sortie que callGroq */
 async function callGroqVision(messages, maxTok, opts) {
   messages = _applyNiveau(messages, opts);
-  var lastErr = 'Modèle vision indisponible';
+  var lastErr = 'Je n\'arrive pas à lire les photos pour le moment.';
   for (var mi = 0; mi < AI_VISION_MODELS.length; mi++) {
     try {
       var res = await _groqFetch({ model: AI_VISION_MODELS[mi], max_tokens: maxTok || 1800, messages: messages });
-      var data = await res.json();
-      if (data.error) { lastErr = data.error.message; continue; }
+      var data = await _groqJson(res);
       var txt = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
       if (!txt.trim()) { lastErr = AI_EMPTY_MSG; continue; }
       return _cleanMath(txt);
@@ -346,12 +416,9 @@ async function callGroqWeb(messages, maxTok) {
   messages[0] = { role: 'system', content: messages[0].content + '\n\n' + WEB_RULE };
   var res = await _groqFetch({ model: AI_TEXT_MODEL, reasoning_effort: 'low', max_tokens: maxTok || 2500,
     tools: [{ type: 'browser_search' }], messages: messages });
-  var data = await res.json();
-  if (data.error) {
-    var m = data.error.message || '', code = data.error.code || '';
-    if (code === 'context_length_exceeded' || /reduce the length/i.test(m)) throw new Error('La page trouvée était trop longue. Reformule ta question de façon plus précise.');
-    throw new Error(m);
-  }
+  var data;
+  try { data = await _groqJson(res); }
+  catch(e) { throw new Error(e.message === AI_TROP_LONG_MSG ? 'La page trouvée était trop longue. Reformule ta question de façon plus précise.' : e.message); }
   var msg = (data.choices && data.choices[0] && data.choices[0].message) || {};
   /* retire les marqueurs de citation internes du modele : 【1†L7-L9】 */
   var txt = String(msg.content || '').replace(/【[^】]*】/g, '').replace(/[ \t]+\n/g, '\n').trim();
@@ -366,21 +433,24 @@ async function callGroqStream(messages, onToken, maxTok, opts) {
   var payload0 = { model: AI_TEXT_MODEL, reasoning_effort: 'low', max_tokens: (maxTok || 1800) + 600, messages: messages, stream: true };
   if (opts && opts.tools) { payload0.tools = opts.tools; payload0.tool_choice = opts.toolChoice || 'auto'; }
   var res = await _groqFetch(payload0);
-  if (!res.ok || !res.body) {
-    var ed = null; try { ed = await res.json(); } catch(e) {}
-    throw new Error(ed && ed.error ? ed.error.message : 'Erreur API Groq (' + res.status + ')');
-  }
+  if (!res.ok || !res.body) { await _groqJson(res); throw new Error(AI_EMPTY_MSG); }
   var reader = res.body.getReader();
   var decoder = new TextDecoder();
-  var full = '', buf = '', calls = [];
+  var full = '', buf = '', calls = [], errFlux = '';
   /* affichage au plus toutes les 80 ms (et pas a chaque jeton : tout le texte est
      reconverti en HTML a chaque affichage, trop lourd pour un telephone) */
   var _aff = null;
   function _afficher() { _aff = null; onToken(_cleanMath(full)); }
+  /* le reseau mobile peut se figer sans couper : trop longtemps sans rien recevoir = on arrete */
+  function _lire() {
+    var tm;
+    return Promise.race([reader.read(), new Promise(function(_, non) { tm = setTimeout(function() { non(new Error('silence')); }, GROQ_SILENCE_MS); })])
+      .finally(function() { clearTimeout(tm); });
+  }
   while (true) {
     var chunk;
-    try { chunk = await reader.read(); }
-    catch(e) { clearTimeout(_aff); throw new Error('La connexion a été coupée pendant la réponse. Réessaie.'); }
+    try { chunk = await _lire(); }
+    catch(e) { clearTimeout(_aff); reader.cancel().catch(function() {}); throw new Error(AI_COUPEE_MSG); }
     if (chunk.done) break;
     buf += decoder.decode(chunk.value, { stream: true });
     var lines = buf.split('\n');
@@ -392,6 +462,7 @@ async function callGroqStream(messages, onToken, maxTok, opts) {
       if (payload === '[DONE]') continue;
       try {
         var j = JSON.parse(payload);
+        if (j.error) errFlux = j.error.message || 'erreur';
         var d = (j.choices && j.choices[0] && j.choices[0].delta) || {};
         if (d.content) { full += d.content; if (!_aff) _aff = setTimeout(_afficher, 80); }
         /* appels d'outil : le nom puis les arguments peuvent arriver en plusieurs morceaux */
@@ -409,6 +480,7 @@ async function callGroqStream(messages, onToken, maxTok, opts) {
     var a = {}; try { a = JSON.parse(c.args || '{}'); } catch(e) {}
     return { name: c.name, args: a };
   });
+  if (errFlux && !toolCalls.length) throw new Error(_iaErrMsg(errFlux));
   if (!full.trim() && !toolCalls.length) throw new Error(AI_EMPTY_MSG);
   if (opts && opts.tools) return { text: _cleanMath(full), toolCalls: toolCalls };
   return _cleanMath(full);

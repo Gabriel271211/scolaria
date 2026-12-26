@@ -22,8 +22,8 @@ function chatRendreTexte(text) {
    (~1 700 jetons). Sans limite, quelques longues reponses suffisent a depasser la limite
    Groq de 8 000 jetons/minute et TOUS les messages suivants echouent. */
 var CHAT_HIST_MAX = 6000, CHAT_MSG_MAX = 1500;
-function chatHistIA(n) {
-  var out = [], total = 0, h = chatHistory.slice(-(n || 12));
+function chatHistIA(n, liste) {   /* liste : autre conversation que le chat (coach des annales) */
+  var out = [], total = 0, h = (liste || chatHistory).slice(-(n || 12));
   for (var i = h.length - 1; i >= 0; i--) {
     var c = String(h[i].content || '');
     if (c.length > CHAT_MSG_MAX) c = c.slice(0, CHAT_MSG_MAX) + ' […]';

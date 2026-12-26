@@ -1282,6 +1282,185 @@ async function testsNavigateur(nav, base) {
     o.sansErreur();
   });
 
+  /* ── Calculatrice, convertisseur, moyenne, Pomodoro, annales (audit déc. 2026, lot 4) ── */
+  /* touche les vrais boutons de la calculatrice, d'apres leur texte ; renvoie [calcul affiche, resultat] */
+  const calc = (touches, vider = true) => o.ev('(function() { openTool("calc"); ' + (vider ? 'calcClear(); ' : '') +
+    JSON.stringify(touches.split(' ')) + '.forEach(function(t) { var b = Array.from(document.querySelectorAll("#calc-panel button")).filter(function(b) { return b.textContent.trim() === t; })[0];' +
+    'if (!b) throw new Error("touche absente : " + t); b.click(); });' +
+    'return [document.getElementById("calc-expr").textContent, document.getElementById("calc-result").textContent]; })()');
+  const resultat = async (touches, attendu) => egal((await calc(touches))[1], attendu, touches);
+
+  await test('Calculatrice : sinus, cosinus et tangente en degrés, bouton DEG/RAD', async () => {
+    await resultat('sin 3 0 ) =', '0.5');
+    await resultat('cos 6 0 ) =', '0.5');
+    await resultat('tan 4 5 ) =', '1');
+    await resultat('sin 1 8 0 ) =', '0');
+    await resultat('tan 9 0 ) =', 'Impossible');
+    await resultat('sin 3 0 ) = DEG', '-0.9880316241');
+    await o.capture('calculatrice-rad');
+    egal((await calc('RAD', false))[1], '0.5', 'retour en degrés');
+    o.sansErreur();
+  });
+
+  await test('Calculatrice : un chiffre après = commence un nouveau calcul, un signe continue', async () => {
+    await resultat('5 + 5 = 3', '3');
+    await resultat('5 + 5 = 3 + 1 =', '4');
+    await resultat('5 + 5 = + 3 =', '13');
+    await resultat('1 ÷ 3 = × 3 =', '1');
+    await resultat('2 − 5 = x² =', '9');
+    o.sansErreur();
+  });
+
+  await test('Calculatrice : écritures normales acceptées, jamais de code à l\'écran', async () => {
+    await resultat('5 0 % =', '0.5');
+    await resultat('√ 9 =', '3');
+    await resultat('√ ( 9 + 1 6 ) =', '5');
+    await resultat('2 π =', '6.2831853072');
+    await resultat('2 ( 3 ) =', '6');
+    await resultat('( 2 ) ( 3 ) =', '6');
+    await resultat('− 3 x² =', '-9');
+    await resultat('( − 3 ) x² =', '9');
+    await resultat('0 8 + 1 =', '9');
+    await resultat('2 xⁿ 1 0 =', '1024');
+    await resultat('2 xⁿ − 1 =', '0.5');
+    await resultat('2 xⁿ 3 xⁿ 2 =', '512');
+    await resultat('log 1 0 0 =', '2');
+    await resultat('5 × − 2 =', '-10');
+    await resultat('8 − 3 − 2 =', '3');
+    await resultat('0 . 1 + 0 . 2 =', '0.3');
+    await resultat('5 ÷ 0 =', 'Division par 0');
+    await resultat('√ − 4 =', 'Impossible');
+    await resultat('5 + =', 'Erreur');
+    await resultat('1 . 2 . 3 =', 'Erreur');
+    egal(await calc('√ 9 + 2 xⁿ 3 × π'), ['√9+2^3×π', '28.1327412287'], 'affichage');
+    egal(await calc('2 × sin ⌫'), ['2×', '2'], '⌫ efface « sin( » en entier');
+    egal(await calc('1 2 ⌫'), ['1', '1'], '⌫ met le résultat à jour');
+    await calc('√ ( 9 + 1 6 ) × 2 x² + sin 3 0 )');
+    await o.capture('calculatrice');
+    await o.ev('closeTool("calc")');
+    o.sansErreur();
+  });
+
+  await test('Convertisseur : 36 km/h = 10 m/s, et l\'inverse', async () => {
+    const conv = (v, de, vers) => o.ev('openTool("conv"); setConvCat("vitesse"); document.getElementById("conv-val").value = "' + v + '"; document.getElementById("conv-from").value = "' + de + '"; document.getElementById("conv-to").value = "' + vers + '"; doConvert(); document.getElementById("conv-result").textContent');
+    egal(await conv(36, 'km/h', 'm/s'), '10 m/s');
+    egal(await conv(10, 'm/s', 'km/h'), '36 km/h');
+    await pause(80); await o.ev('closeTool("conv")');
+    o.sansErreur();
+  });
+
+  /* lignes = [[note, coef], …] tapees dans la fenetre Moyenne → [moyenne, message, champs signales] */
+  const moyenne = lignes => o.ev('(function() { openTool("moy"); document.getElementById("nl").innerHTML = "";' + JSON.stringify(lignes) + '.forEach(function(l) { addNR(); var r = document.getElementById("nl").lastElementChild;' +
+    '[".ni-i", ".ci-i"].forEach(function(c, i) { var e = r.querySelector(c); e.value = l[i]; e.dispatchEvent(new Event("input", { bubbles: true })); }); }); calcMoy();' +
+    'return [document.getElementById("mbig").textContent, document.getElementById("mmsg").textContent, document.querySelectorAll("#nl input.err").length]; })()');
+  await test('Moyenne : coefficient 0 ignoré, valeurs impossibles signalées', async () => {
+    egal((await moyenne([['10', '1'], ['16', '2']]))[0], '14.00/20', 'calcul normal');
+    egal((await moyenne([['10', '1'], ['20', '0']]))[0], '10.00/20', 'coef 0');
+    egal((await moyenne([['10', '1'], ['20', '']]))[0], '15.00/20', 'coef vide = 1');
+    egal((await moyenne([['', '1'], ['12', '1']]))[0], '12.00/20', 'ligne vide');
+    for (const [l, quoi] of [[['25', '1'], 'note'], [['-1', '1'], 'note'], [['12', '-2'], 'coefficient']]) {
+      const r = await moyenne([['10', '1'], l]);
+      egal([r[0], r[2]], ['—', 1], l.join(' coef '));
+      vrai(new RegExp(quoi).test(r[1]), 'message : ' + r[1]);
+    }
+    await o.capture('moyenne-erreur');
+    egal((await moyenne([['12', '0']]))[0], '—', 'que des coefs 0');
+    o.sansErreur();
+  });
+
+  await test('Moyenne et Pomodoro : retrouvés après un rechargement', async () => {
+    const recharger = async () => { await o.aller(); await o.attendre('_appDemarre === true', 8000); };
+    await moyenne([['11', '1'], ['15', '3']]);
+    await o.ev('openTool("pomo"); resetPomo(); togglePomo(); poFin -= 300000; poTick(); togglePomo(); togglePomo(); 1');
+    await recharger();
+    egal(await o.ev('openTool("moy"); Array.from(document.querySelectorAll("#nl input")).map(function(i) { return i.value; })'), ['11', '1', '15', '3'], 'notes');
+    egal(await o.ev('document.getElementById("mbig").textContent'), '14.00/20', 'moyenne');
+    await o.ev('document.querySelector("#nl .ndel").click(); closeTool("moy"); openTool("pomo")');
+    vrai(await o.ev('poR && poS > 1190 && poS <= 1200 && /^(20:00|19:5\\d)$/.test(document.getElementById("pdig").textContent)'), 'minuteur en marche : ' + await o.ev('document.getElementById("pdig").textContent'));
+    egal(await o.ev('document.getElementById("ppbtn").textContent'), '⏸', 'bouton');
+    await o.capture('pomodoro-retrouve');
+    /* en pause */
+    await o.ev('togglePomo()'); const s = await o.ev('poS');
+    await recharger();
+    egal(await o.ev('[poR, poS, document.querySelectorAll("#nl input").length]'), [false, s, 0], 'en pause');
+    egal(await o.ev('openTool("moy"); document.querySelectorAll("#nl input").length'), 2, 'note supprimée');
+    /* fini pendant que l'app etait fermee : compte une fois, pas deux */
+    await o.ev('togglePomo(); var p = JSON.parse(localStorage.getItem("sk_pomo")); p.fin = Date.now() - 1000; localStorage.setItem("sk_pomo", JSON.stringify(p)); 1');
+    const c = await o.ev('poC');
+    await recharger();
+    egal(await o.ev('[poW, poR, poC, document.getElementById("pph").textContent]'), [false, false, c + 1, 'PAUSE'], 'fini app fermée');
+    await recharger();
+    egal(await o.ev('[poW, poC, document.getElementById("pc").textContent]'), [false, c + 1, String(c + 1)], 'compté une seule fois');
+    /* fini un autre jour : le minuteur repart, rien n'est compte aujourd'hui */
+    await o.ev('var h = vcYmd(new Date()); localStorage.removeItem("sk_day_" + h); localStorage.setItem("sk_pomo", JSON.stringify({ w: true, s: 1500, fin: Date.now() - 2 * 86400000, c: 4, f: 6000, k: 4, j: "2020-01-01" })); 1');
+    await recharger();
+    egal(await o.ev('[poC, poR, poW, poS, localStorage.getItem("sk_day_" + vcYmd(new Date()))]'), [0, false, true, 1500, null], 'autre jour');
+    await o.ev('localStorage.removeItem("sk_moy"); 1');
+    o.sansErreur();
+  });
+
+  await test('Pomodoro : « Passer » ne compte rien, une vraie fin compte', async () => {
+    const jour = 'localStorage.getItem("sk_day_" + vcYmd(new Date()))';
+    await o.ev('openTool("pomo"); resetPomo(); poC = 0; poSk = 0; localStorage.removeItem("sk_day_" + vcYmd(new Date())); togglePomo(); poSkip()');
+    egal(await o.ev('[poC, poSk, document.getElementById("pc").textContent, ' + jour + ', poW, document.getElementById("pdig").textContent]'), [0, 0, '0', null, false, '05:00'], 'passé');
+    await o.ev('poSkip(); togglePomo(); poFin = Date.now(); poTick()');
+    egal(await o.ev('[poC, poSk, document.getElementById("pc").textContent, ' + jour + ', poW]'), [1, 1, '1', '1', false], 'terminé');
+    await o.ev('resetPomo(); closeTool("pomo")');
+    o.sansErreur();
+  });
+
+  const ouvrirExo = async () => {
+    await o.ev('annOpen()');
+    await o.attendre('typeof ANNALES !== "undefined" && document.querySelectorAll("#ann-view .ann-choice").length === 2', 5000);
+    await o.ev('window._am = Object.keys(ANNALES)[0]; window._at = ANNALES[_am].themes[0].id; annGoMatieres("gen"); annGoChapitres("gen", _am); annPickAndShow(_am, _at)');
+  };
+  await test('Annales : changer d\'exercice pendant une réponse du coach, un seul envoi à la fois', async () => {
+    await o.ev('localStorage.removeItem("sk_ann_seen"); 1');
+    await ouvrirExo();
+    const lente = t => async () => { await pause(400); return iaFlux(t); };
+    o.appelsIA = []; o.ia.push(lente('ANCIENNE réponse'));
+    await o.ev('annQuick("Un indice"); document.getElementById("ann-chat-input").value = "suite"; annSend(); annQuick("Encore"); 1');
+    await pause(100);
+    egal(o.appelsIA.length, 1, 'envois en même temps');
+    egal(await o.ev('document.getElementById("ann-chat-input").value'), 'suite', 'texte gardé');
+    await o.ev('annPickAndRender(_am, _at); 1');
+    o.ia.push(lente('NOUVELLE réponse'));
+    await o.ev('annQuick("Par où commencer ?"); 1');
+    await o.attendre('/NOUVELLE/.test(document.getElementById("ann-chat-msgs").textContent)', 4000, 'pas de réponse au nouvel exercice');
+    await pause(150);
+    egal(await o.ev('[/ANCIENNE/.test(document.getElementById("ann-chat-msgs").textContent), annChatMsgs.length, document.getElementById("ann-send").disabled]'), [false, 2, false], 'conversation');
+    /* historique envoye limite */
+    await o.ev('for (var i = 0; i < 30; i++) annChatMsgs.push({ role: i % 2 ? "assistant" : "user", content: "x".repeat(2000) }); 1');
+    o.appelsIA = []; o.ia.push(iaFlux('ok'));
+    await o.ev('annQuick("Dernière question"); 1');
+    await o.attendre('/ok$/.test(document.getElementById("ann-chat-msgs").textContent.trim())', 4000);
+    const m = o.appelsIA[0].payload.messages.slice(1);
+    vrai(m.reduce((t, x) => t + x.content.length, 0) < 8000, 'historique trop gros : ' + m.length + ' messages');
+    egal(m[m.length - 1].content, 'Dernière question');
+    o.sansErreur();
+  });
+
+  await test('Annales : un exercice généré ne s\'impose pas après « Retour »', async () => {
+    await ouvrirExo();
+    await o.ev('var t = {}; t[annThemeKey(_am, _at)] = annGetTheme(_am, _at).exos.map(function(e) { return e.id; }); annSeenSave(t)');
+    const lente = r => async () => { await pause(300); return r; };
+    for (const r of [iaTexte('TITRE: Exo tardif\nénoncé\n===CORRECTION===\nc'), iaErreur(400, 'panne')]) {
+      o.ia.push(lente(r));
+      await o.ev('annPickAndRender(_am, _at); 1'); await pause(100);
+      await o.ev('annBack()');
+      const ecran = await o.ev('document.getElementById("ann-view").innerHTML');
+      await pause(500);
+      vrai(await o.ev('document.getElementById("ann-view").innerHTML') === ecran, 'écran remplacé');
+      await o.ev('annStack.push(["annChapitres", "gen", _am]); 1');
+    }
+    /* reste sur la page : l'exercice s'affiche */
+    o.ia.push(iaTexte('TITRE: Exo généré\nénoncé\n===CORRECTION===\nc'));
+    await o.ev('annPickAndRender(_am, _at); 1');
+    await o.attendre('/Exo généré/.test(document.getElementById("ann-view").textContent)', 3000);
+    await o.ev('localStorage.removeItem("sk_ann_seen"); goSec("s-home")');
+    o.sansErreur();
+  });
+
   await test('IA : le niveau est ajouté partout sauf avec { noNiveau: true }', async () => {
     o.ia.push(iaTexte('a'), iaTexte('b'));
     o.appelsIA = [];
@@ -1404,7 +1583,7 @@ async function testsFonctions(o) {
   });
 
   await test('Calculatrice : 12 × 3 + 4 = 40', async () => {
-    egal(await o.ev('openTool("calc"); calcClear(); ["1","2","*","3","+","4"].forEach(calcInput); calcEquals(); var r = document.getElementById("calc-result").textContent; closeTool("calc"); r'), '40');
+    egal(await o.ev('openTool("calc"); calcClear(); ["1","2","×","3","+","4"].forEach(calcInput); calcEquals(); var r = document.getElementById("calc-result").textContent; closeTool("calc"); r'), '40');
   });
 
   o.sansErreur();

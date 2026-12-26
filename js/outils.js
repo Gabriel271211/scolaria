@@ -15,7 +15,7 @@ function openTool(name) {
   }
   if (name === 'moy') {
     document.getElementById('moy-modal').classList.add('open');
-    if (!document.getElementById('nl').children.length) { addNR(); addNR(); addNR(); }
+    if (!document.getElementById('nl').children.length) moyRestaurer();
     return;
   }
   /* calc / conv / conj → modal partagé */
@@ -82,17 +82,57 @@ function togglePomo() {
     document.getElementById('ppbtn').textContent = '▶';
     document.getElementById('psub').textContent = 'En pause...';
   } else {
-    poR = true;
     poFin = Date.now() + poS * 1000;
-    document.getElementById('ppbtn').textContent = '⏸';
-    document.getElementById('psub').textContent = poW ? 'Focus total !' : 'Pause méritée';
-    var q = poW ? POMO_WORK : POMO_BREAK;
-    var qel = document.getElementById('pomo-quote');
-    if (qel) qel.textContent = q[Math.floor(Math.random()*q.length)];
-    poI = setInterval(poTick, 500);
+    poMarche();
   }
+  poSauver();
 }
-function poSkip() { var phase = poW; poTick(); if (poW === phase) poEnd(); }   /* poTick a pu deja finir la phase */
+/* minuteur en marche jusqu'a poFin */
+function poMarche() {
+  poR = true;
+  document.getElementById('ppbtn').textContent = '⏸';
+  document.getElementById('psub').textContent = poW ? 'Focus total !' : 'Pause méritée';
+  var q = poW ? POMO_WORK : POMO_BREAK;
+  var qel = document.getElementById('pomo-quote');
+  if (qel) qel.textContent = q[Math.floor(Math.random()*q.length)];
+  clearInterval(poI);
+  poI = setInterval(poTick, 500);
+}
+function poSkip() { var phase = poW; poTick(); if (poW === phase) poEnd(true); }   /* poTick a pu deja finir la phase */
+
+/* ── Garde sur ce telephone (sk_pomo) : le minuteur survit a un rechargement ou a l'app fermee.
+   w = travail, s = secondes restantes, fin = heure de fin (0 = arrete), c/f/k = compteurs du jour j ── */
+function poSauver() {
+  skEcrire('sk_pomo', JSON.stringify({ w: poW, s: poS, fin: poR ? poFin : 0, c: poC, f: poF, k: poSk, j: vcYmd(new Date()) }));
+}
+function poRestaurer() {
+  var p = _fuJson(localStorage.getItem('sk_pomo'));
+  if (!_fuObjet(p)) return;
+  clearInterval(poI); poR = false;
+  var auj = vcYmd(new Date());
+  poW = p.w !== false; poS = +p.s || (poW ? 25*60 : 5*60);
+  if (p.j === auj) { poC = +p.c || 0; poF = +p.f || 0; poSk = +p.k || 0; }
+  if (p.fin && p.fin <= Date.now() && vcYmd(new Date(p.fin)) !== auj) { poW = true; poS = 25*60; p.fin = 0; }   /* fini un autre jour */
+  poPhase(); poCompteurs(); updPoRing();
+  if (p.fin && p.fin <= Date.now()) {   /* fini pendant que l'app etait fermee : compte, mais sans sonner */
+    var travail = poW;
+    if (poW) poF += poS;
+    poEnd(false, true);
+    toast(travail ? 'Ton Pomodoro est terminé, bravo ! 🎉' : 'Ta pause est terminée.', 4000);
+  } else if (p.fin) { poFin = p.fin; poMarche(); poTick(); }
+  else if (poS < (poW ? 25*60 : 5*60)) document.getElementById('psub').textContent = 'En pause...';
+}
+function poPhase() {
+  var ph = document.getElementById('pph');
+  ph.textContent = poW ? 'TRAVAIL' : 'PAUSE';
+  ph.style.background = poW ? 'var(--accent-l)' : 'rgba(22,163,74,.15)';
+  ph.style.color = poW ? 'var(--accent)' : 'var(--success)';
+}
+function poCompteurs() {
+  document.getElementById('pc').textContent = poC;
+  document.getElementById('psk').textContent = poSk;
+  document.getElementById('pf').textContent = Math.floor(poF/60);
+}
 
 function pomoAlert() {
   try { if (navigator.vibrate) navigator.vibrate([350, 120, 350, 120, 350, 120, 450]); } catch(e) {}
@@ -122,69 +162,159 @@ function pomoAlert() {
   } catch(e) {}
 }
 
-function poEnd() {
+/* fin d'une phase. passe : bouton « Passer » (le Pomodoro ne compte pas) ; muet : sans alarme */
+function poEnd(passe, muet) {
   clearInterval(poI); poR = false;
-  pomoAlert();
+  if (!muet) pomoAlert();
   document.getElementById('ppbtn').textContent = '▶';
   if (poW) {
-    poC++; poSk++;
-    document.getElementById('pc').textContent = poC;
-    document.getElementById('psk').textContent = poSk;
-    document.getElementById('pf').textContent = Math.floor(poF/60);
+    if (!passe) { poC++; poSk++; markActivity(); }
+    poCompteurs();
     poW = false; poS = 5*60;
-    var ph = document.getElementById('pph'); ph.textContent = 'PAUSE'; ph.style.background = 'rgba(22,163,74,.15)'; ph.style.color = 'var(--success)';
     document.getElementById('psub').textContent = 'Pause 5 min !';
     document.getElementById('pomo-quote').textContent = 'Bien mérité ! Détends-toi.';
-    markActivity();
   } else {
     poW = true; poS = 25*60;
-    var ph2 = document.getElementById('pph'); ph2.textContent = 'TRAVAIL'; ph2.style.background = 'var(--accent-l)'; ph2.style.color = 'var(--accent)';
     document.getElementById('psub').textContent = 'On repart !';
   }
+  poPhase();
   updPoRing();
+  poSauver();
 }
 
 function resetPomo() {
   clearInterval(poI); poR = false; poW = true; poS = 25*60;
   document.getElementById('ppbtn').textContent = '▶';
-  var ph = document.getElementById('pph'); ph.textContent = 'TRAVAIL'; ph.style.background = 'var(--accent-l)'; ph.style.color = 'var(--accent)';
+  poPhase();
   document.getElementById('psub').textContent = 'Prêt à bosser ?';
   document.getElementById('pomo-quote').textContent = 'Lance le timer pour commencer';
   updPoRing();
+  poSauver();
 }
 
-/* ══ CALCULATRICE ══ */
-var calcExpr = '';
+/* ══ CALCULATRICE ══
+   calcTouches = les touches tapees, telles qu'affichees ('7', '×', 'sin(', '²'…). Le calcul est lu par
+   un petit analyseur (_calcLire) : jamais execute comme du code. Apres =, la seule touche restante
+   est le resultat : { v: valeur exacte, t: texte affiche }. */
+var calcTouches = [], calcFini = false, calcAvant = [], calcDeg = true;
+
+function _calcNb(n) { return parseFloat(n.toFixed(10)).toString(); }
+/* erreur a montrer a l'eleve (les autres = calcul pas fini d'ecrire) */
+function _calcRefus(msg) { var e = new Error(msg); e.calc = true; return e; }
+
+/* Priorites : + −, puis × ÷ (et × sous-entendu : 2π, 2(3)), puis le signe, puis ^ et ² (−3² = −9).
+   Une parenthese pas fermee a la fin est fermee toute seule : sin(30 = sin(30). */
+function _calcLire(t) {
+  var i = 0;
+  function somme() {
+    var v = produit();
+    while (t[i] === '+' || t[i] === '−') v = t[i++] === '+' ? v + produit() : v - produit();
+    return v;
+  }
+  function produit() {
+    var v = signe();
+    while (i < t.length && t[i] !== '+' && t[i] !== '−' && t[i] !== ')') {
+      if (t[i] === '÷') {
+        i++;
+        var d = signe();
+        if (d === 0) throw _calcRefus('Division par 0');
+        v /= d;
+      } else { if (t[i] === '×') i++; v *= signe(); }
+    }
+    return v;
+  }
+  function signe() {
+    if (t[i] === '−') { i++; return -signe(); }
+    if (t[i] === '+') { i++; return signe(); }
+    var v = valeur();
+    while (t[i] === '²' || t[i] === '%') v = t[i++] === '²' ? v * v : v / 100;
+    if (t[i] === '^') {
+      i++;
+      var n = signe();
+      if (v === 0 && n < 0) throw _calcRefus('Division par 0');
+      v = Math.pow(v, n);
+    }
+    return v;
+  }
+  function valeur() {
+    var x = t[i++], n = '';
+    if (x && x.t !== undefined) return x.v;
+    if (x === 'π') return Math.PI;
+    if (x === '√') { var r = t[i] === '−' ? signe() : valeur(); if (r < 0) throw _calcRefus('Impossible'); return Math.sqrt(r); }
+    if (x === '(' || /^[a-z]+\($/.test(x)) {
+      var v = somme();
+      if (t[i] === ')') i++; else if (i < t.length) throw new Error('parenthèse');
+      return x === '(' ? v : fonction(x, v);
+    }
+    for (i--; /^[\d.]$/.test(t[i]); i++) n += t[i];
+    if (!/^(\d+\.?\d*|\.\d+)$/.test(n)) throw new Error('nombre');
+    return parseFloat(n);
+  }
+  function fonction(nom, v) {
+    if (nom === 'log(') { if (v <= 0) throw _calcRefus('Impossible'); return Math.log10(v); }
+    var a = calcDeg ? v * Math.PI / 180 : v;
+    /* sin(180°) = 0 et pas 0,0000000000000001 */
+    var net = function(x) { return Math.round(x * 1e14) / 1e14; };
+    if (nom === 'sin(') return net(Math.sin(a));
+    if (nom === 'cos(') return net(Math.cos(a));
+    if (net(Math.cos(a)) === 0) throw _calcRefus('Impossible');
+    return net(Math.tan(a));
+  }
+  var res = somme();
+  if (i < t.length) throw new Error('reste');
+  if (isNaN(res)) throw _calcRefus('Impossible');
+  if (!isFinite(res)) throw _calcRefus('Trop grand');
+  return res;
+}
+
+function _calcTexte(t) {
+  return t.map(function(x) { return x.t === undefined ? x : x.v < 0 ? '(' + x.t + ')' : x.t; }).join('');
+}
+/* affiche le calcul, et son resultat des qu'il a un sens */
+function calcAfficher() {
+  document.getElementById('calc-expr').textContent = _calcTexte(calcTouches);
+  var r = document.getElementById('calc-result');
+  if (!calcTouches.length) { r.textContent = '0'; return; }
+  try { r.textContent = _calcNb(_calcLire(calcTouches)); } catch(e) {}
+}
 
 function calcInput(v) {
-  calcExpr += v;
-  document.getElementById('calc-expr').textContent = calcExpr;
-  try {
-    var r = Function('"use strict";return (' + calcExpr + ')')();
-    if (isFinite(r)) document.getElementById('calc-result').textContent = parseFloat(r.toFixed(10)).toString();
-  } catch(e) {}
+  /* apres = : un signe continue avec le resultat, un nombre commence un nouveau calcul */
+  if (calcFini && !/^[+−×÷^²%)]$/.test(v)) calcTouches = [];
+  calcFini = false;
+  calcTouches.push(v);
+  calcAfficher();
 }
 
 function calcEquals() {
+  if (!calcTouches.length) return;
+  var res = document.getElementById('calc-result');
   try {
-    var r = Function('"use strict";return (' + calcExpr + ')')();
-    var result = parseFloat(r.toFixed(10)).toString();
-    document.getElementById('calc-result').textContent = result;
-    document.getElementById('calc-expr').textContent = calcExpr + ' =';
-    calcExpr = result;
-  } catch(e) { document.getElementById('calc-result').textContent = 'Erreur'; }
+    var v = _calcLire(calcTouches);
+    if (!calcFini) calcAvant = calcTouches;
+    res.textContent = _calcNb(v);
+    document.getElementById('calc-expr').textContent = _calcTexte(calcTouches) + ' =';
+    calcTouches = [{ v: v, t: _calcNb(v) }];
+    calcFini = true;
+  } catch(e) { res.textContent = e.calc ? e.message : 'Erreur'; }
 }
 
-function calcClear() { calcExpr = ''; document.getElementById('calc-expr').textContent = ''; document.getElementById('calc-result').textContent = '0'; }
-function calcDel() { calcExpr = calcExpr.slice(0,-1); document.getElementById('calc-expr').textContent = calcExpr; if (!calcExpr) document.getElementById('calc-result').textContent = '0'; }
-function calcSci(v) { calcInput(v); }
+function calcClear() { calcTouches = []; calcFini = false; calcAfficher(); }
+function calcDel() { calcTouches.pop(); calcFini = false; calcAfficher(); }
+/* degres (par defaut) ou radians : refait le calcul affiche */
+function calcAngle() {
+  calcDeg = !calcDeg;
+  document.getElementById('calc-angle').textContent = calcDeg ? 'DEG' : 'RAD';
+  if (calcFini) { calcTouches = calcAvant; calcFini = false; calcEquals(); }
+  else calcAfficher();
+}
 
 /* ══ CONVERTISSEUR ══ */
 var CONV_DATA = {
   longueur:    { units:['mm','cm','dm','m','km','pouce','pied','mile'], toM:{mm:1e-3,cm:0.01,dm:0.1,m:1,km:1000,pouce:0.0254,pied:0.3048,mile:1609.34} },
   masse:       { units:['mg','g','kg','tonne','once','lb'],             toM:{mg:1e-6,g:0.001,kg:1,tonne:1000,once:0.02835,lb:0.4536} },
   temperature: { units:['°C','°F','K'], toM:null },
-  vitesse:     { units:['m/s','km/h','mph'], toM:{'m/s':1,'km/h':0.2778,mph:0.4470} },
+  vitesse:     { units:['m/s','km/h','mph'], toM:{'m/s':1,'km/h':1/3.6,mph:0.4470} },
   aire:        { units:['mm²','cm²','m²','km²','ha'], toM:{'mm²':1e-6,'cm²':1e-4,'m²':1,'km²':1e6,ha:1e4} },
   volume:      { units:['mL','cL','dL','L','m³'],    toM:{mL:0.001,cL:0.01,dL:0.1,L:1,'m³':1000} }
 };
@@ -300,22 +430,46 @@ function addNR() {
   var l = document.getElementById('nl');
   var r = document.createElement('div');
   r.className = 'nr';
-  r.innerHTML = '<label>Note</label><input type="number" placeholder="14" min="0" max="20" step="0.5" class="ni-i"><label style="margin-left:4px">Coef</label><input type="number" placeholder="1" min="0.5" value="1" class="ci-i" style="width:48px"><button class="ndel" onclick="this.closest(\'.nr\').remove()">✕</button>';
+  r.innerHTML = '<label>Note</label><input type="number" placeholder="14" min="0" max="20" step="0.5" class="ni-i"><label style="margin-left:4px">Coef</label><input type="number" placeholder="1" min="0" step="0.5" value="1" class="ci-i" style="width:48px"><button class="ndel" onclick="this.closest(\'.nr\').remove();moySauver()">✕</button>';
   l.appendChild(r);
+  return r;
+}
+
+/* Notes gardees sur ce telephone (sk_moy = [[note, coef], …]), retrouvees apres un rechargement */
+function moySauver() {
+  var l = Array.from(document.querySelectorAll('#nl .nr')).map(function(r) { return [r.querySelector('.ni-i').value, r.querySelector('.ci-i').value]; });
+  skEcrire('sk_moy', JSON.stringify(l));
+}
+function moyRestaurer() {
+  var l = _fuJson(localStorage.getItem('sk_moy'));
+  if (!Array.isArray(l) || !l.length) { addNR(); addNR(); addNR(); return; }
+  l.forEach(function(x) { var r = addNR(); r.querySelector('.ni-i').value = x[0]; r.querySelector('.ci-i').value = x[1]; });
+  if (l.some(function(x) { return x[0] !== ''; })) calcMoy();
 }
 
 function calcMoy() {
-  var ns = document.querySelectorAll('#nl .ni-i');
-  var cs = document.querySelectorAll('#nl .ci-i');
-  var tot = 0, totC = 0;
-  ns.forEach(function(n,i){ var v=parseFloat(n.value),c=parseFloat(cs[i]?cs[i].value:1)||1; if(!isNaN(v)&&v>=0&&v<=20){tot+=v*c;totC+=c;} });
-  if (!totC) { document.getElementById('mbig').textContent='—'; document.getElementById('mmsg').textContent='Remplis au moins une note !'; return; }
+  var tot = 0, totC = 0, notes = 0, erreur = '';
+  var big = document.getElementById('mbig'), mmsg = document.getElementById('mmsg');
+  document.querySelectorAll('#nl .nr').forEach(function(r) {
+    var n = r.querySelector('.ni-i'), c = r.querySelector('.ci-i');
+    var v = parseFloat(n.value), k = c.value === '' ? 1 : parseFloat(c.value);   /* coef vide = 1 */
+    var nFaux = n.validity.badInput || v < 0 || v > 20, cFaux = c.validity.badInput || k < 0;
+    n.classList.toggle('err', nFaux); c.classList.toggle('err', cFaux);
+    if (nFaux) erreur = erreur || 'Une note doit être entre 0 et 20.';
+    else if (cFaux) erreur = erreur || 'Un coefficient ne peut pas être négatif.';
+    else if (!isNaN(v)) { notes++; tot += v * k; totC += k; }
+  });
+  if (erreur || !totC) {
+    big.textContent = '—';
+    mmsg.textContent = erreur || (notes ? 'Toutes tes notes ont un coefficient 0.' : 'Remplis au moins une note !');
+    return;
+  }
   var moy = (tot/totC).toFixed(2);
   var col = moy>=14 ? 'var(--success)' : moy>=10 ? 'var(--accent)' : 'var(--danger)';
   var msg = moy>=16?'Excellente moyenne !':moy>=14?'Très bien !':moy>=12?'Bien, continue !':moy>=10?'Ça passe, encore un effort !':'Du travail en perspective...';
-  document.getElementById('mbig').style.color = col;
-  document.getElementById('mbig').textContent = moy + '/20';
-  document.getElementById('mmsg').textContent = msg;
+  big.style.color = col;
+  big.textContent = moy + '/20';
+  mmsg.textContent = msg;
 }
 
 /* ══════════════════════════════════════════════

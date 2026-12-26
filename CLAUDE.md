@@ -21,7 +21,7 @@ Tu travailles sur **ScolarIA**, une application scolaire pour élèves français
 | `DOCUMENTATION.md` | Doc complète (architecture, connexions, fonctionnalités, données). |
 | `CONTEXTE-PROMPT.md` | Prompt de contexte à copier-coller dans une autre IA. |
 | `RECAP_SESSION.md` | **Objectifs / feuille de route** + checklist de session. |
-| `tests/run.mjs` | **Tests automatiques** (120 tests, ~1 min, sans dépendance : Node + Chrome du PC, Supabase et IA simulés). `node tests/run.mjs` après CHAQUE modif. Non déployé (`.vercelignore`). Détail : `DOCUMENTATION.md` § 8 bis. |
+| `tests/run.mjs` | **Tests automatiques** (129 tests, ~1 min, sans dépendance : Node + Chrome du PC, Supabase et IA simulés). `node tests/run.mjs` après CHAQUE modif. Non déployé (`.vercelignore`). Détail : `DOCUMENTATION.md` § 8 bis. |
 
 ### Connexions externes
 - **Supabase** (`vefnkztjmodchvmspukh`) : auth email/mdp, sync cloud (table `user_data`), Edge Function `groq-proxy`. ⚠️ Projet gratuit : **mis en pause après ~7 jours d'inactivité** → connexion ET IA cassées. **Évité par la tâche GitHub Actions `.github/workflows/supabase-reveil.yml`** (requête quotidienne + vérif auth, proxy IA et fonction supprimer-compte ; si ça ne répond pas, la tâche échoue et GitHub envoie un e-mail). Si l'adresse `*.supabase.co` ne répond plus : dashboard Supabase → Restore project.
@@ -94,6 +94,9 @@ node tests/run.mjs synchro    # un seul groupe (démarrage, synchro, écrans, fo
 - **Série (streak)** : `markActivity()` seulement quand l'élève travaille vraiment ; `updateStreak()` ne fait qu'afficher. Dates locales (`vcYmd`), jamais `toISOString()` (UTC).
 - **Photos** : toujours réduire avec `imageReduite` / `await imageReduiteP(file)` avant un appel vision (une photo brute dépasse la limite Groq de 4 Mo).
 - **Historique du chat envoyé à l'IA** : toujours `chatHistIA(n)` (budget ~6 000 caractères), jamais `chatHistory` brut (sinon la limite de 8 000 jetons/minute casse le chat). Textes collés par l'élève : les tronquer (Révisions : 7 000 caractères).
+- **Calculatrice** : `_calcLire()` analyse les touches (`calcTouches`, symboles affichés) ; ne jamais exécuter la saisie comme du code. Angles en degrés par défaut (`calcDeg`).
+- **Moyenne et Pomodoro** : gardés sur le téléphone seulement (`sk_moy`, `sk_pomo`, non synchronisés) ; appeler `moySauver()` / `poSauver()` après chaque changement. « Passer » (`poEnd(true)`) ne compte pas.
+- **Annales** : une réponse de l'IA qui arrive après un changement d'exercice ou de page est ignorée (`annEnvoi`, `attente`).
 - **Minuteurs** : calculer le temps restant depuis une heure de fin (`Date.now()`), jamais en décrémentant dans `setInterval` (gelé quand l'écran est verrouillé).
 - **supabase-js figée en 2.118.0** (même URL dans `scolaria-home-v2.html`, `reset-password.html` et `sw.js`, avec `crossorigin="anonymous"` pour le cache hors ligne). Pour monter de version : changer les 3 + bumper `CACHE`.
 

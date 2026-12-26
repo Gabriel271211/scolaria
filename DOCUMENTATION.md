@@ -61,7 +61,8 @@ Cible principale : **smartphone Android sous Chrome** (installable comme app PWA
    - Ligne par utilisateur : `{ user_id, data }` ; `data.__modif` = date de la version enregistrée.
    - `scheduleSync()` (à appeler après chaque écriture d'une donnée synchronisée) met à jour `sk__modif` et envoie au bout de 3 s ; envoi immédiat quand on quitte l'app (`visibilitychange`) ou au retour du réseau (`online`).
    - **Fusion élément par élément** (`js/fusion.js`, déc. 2026) : on compare le téléphone, le cloud et la dernière version commune (`sk__base`, empreintes courtes). Un ajout, une modification ou une suppression faite d'un seul côté est gardée ; modifié des deux côtés = le téléphone gagne (pour un cours, l'autre version est gardée en copie ; pour un paquet de flashcards, la réponse la plus récente de chaque carte) ; base inconnue = rien n'est supprimé.
-   - `syncToCloud` → **écriture conditionnelle** : le cloud n'est modifié que s'il est toujours à la version `sk__envoi` (`update … where data->>__modif = version`). Sinon un autre appareil est passé : on relit, on fusionne, on recommence. En cas d'erreur, les changements restent « en attente » (`sk__modif` > `sk__envoi`).
+   - `syncToCloud` → **écriture conditionnelle** : le cloud n'est modifié que s'il est toujours à la version `sk__envoi` (`update … where data->>__modif = version`). Sinon un autre appareil est passé : on relit, on fusionne, on recommence. En cas d'erreur, les changements restent « en attente » (`sk__modif` > `sk__envoi`). L'app réessaie alors toute seule (`_syncReprise()` : 5 s, 15 s, 30 s… puis toutes les 5 min ; en mode avion, elle attend le retour du réseau).
+   - **Réponse perdue** (le cloud a enregistré, mais le réseau a coupé avant la réponse) : avant chaque envoi, `sk__tente` garde les empreintes de ce qui part, et le cloud note dans `data.__appareils` la dernière version reçue de chaque appareil (`sk__appareil` = numéro tiré au hasard). À la lecture suivante, si l'envoi était arrivé, il sert de version commune : ni devoir en double, ni devoir supprimé qui revient.
    - `syncFromCloud` → `{ ok, recu }`. **`ok: false` ne veut pas dire « compte vide »** : sans profil sur le téléphone, l'accueil des nouveaux élèves n'est proposé que si le cloud a vraiment été lu (sinon `_ecranCloudAbsent()` : message + Réessayer).
    - Au retour dans l'app, `_syncAuRetour()` lit seulement le numéro de version, puis récupère le reste s'il a changé.
    - **Un téléphone, plusieurs élèves** : `sk__proprio` = compte à qui sont les données. Si un autre élève se connecte, elles sont retirées (ou mises de côté dans `sk__isole_<compte>` si elles n'étaient pas encore envoyées, et rendues à son retour).
@@ -184,6 +185,7 @@ Préfixe commun : `sk_`.
 | `sk_day_*` | Activité journalière | ✅ (préfixe) |
 | `sk_ann_seen` | Exercices d'annales déjà vus | ✅ |
 | `sk__modif` / `sk__envoi` | Synchro : date de la dernière modif locale / de la dernière version envoyée | ❌ (technique) |
+| `sk__tente` / `sk__appareil` / `sk__appareils` | Synchro : envois sans réponse / numéro de cet appareil / dernière version reçue de chaque appareil | ❌ (technique) |
 | `sk__base` / `sk__proprio` / `sk__reset` / `sk__isole_*` | Synchro : empreintes de la version commune / compte propriétaire des données / réinitialisation à envoyer / modifs non envoyées d'un autre élève | ❌ (technique) |
 | `sk_theme` | Thème clair/sombre (sans choix : suit le mode sombre du téléphone) | ❌ (local au device) |
 | `sk_web` | Compteur de recherches internet du jour `{d, n}` | ❌ (local au device) |

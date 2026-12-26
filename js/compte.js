@@ -90,9 +90,41 @@ function _syncDonnees() {
   return data;
 }
 function _syncNoterBase(data, version) {
+  /* le cloud a change de version : les envois restes sans reponse ne peuvent plus y arriver */
+  if (version !== _syncNum('sk__envoi')) localStorage.removeItem('sk__tente');
+  try { localStorage.setItem('sk__appareils', JSON.stringify(_fuObjet(data.__appareils) ? data.__appareils : {})); } catch(e) {}
   try { localStorage.setItem('sk__envoi', String(version)); } catch(e) {}
   try { localStorage.setItem('sk__base', JSON.stringify(fusionBase(data))); }
   catch(e) { localStorage.removeItem('sk__base'); }   /* sans base : la fusion garde tout */
+}
+/* ── Envoi dont la reponse s'est perdue (reseau coupe) ──
+   Le cloud a peut-etre enregistre, sans que le telephone le sache. Avant chaque envoi, sk__tente
+   garde donc { version: empreintes }, et le cloud note dans __appareils la derniere version recue
+   de chaque appareil (elle y reste quand un autre appareil enregistre ensuite). A la lecture
+   suivante, on sait si l'envoi est arrive : c'est alors LUI la version commune pour la fusion. */
+function _syncAppareil() {
+  var id = localStorage.getItem('sk__appareil');
+  if (!id) {
+    id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    try { localStorage.setItem('sk__appareil', id); } catch(e) {}
+  }
+  return id;
+}
+function _syncNoterTente(data) {
+  var vus = _fuJson(localStorage.getItem('sk__appareils')), t = _fuJson(localStorage.getItem('sk__tente'));
+  if (!_fuObjet(vus)) vus = {};
+  if (!_fuObjet(t)) t = {};
+  vus[_syncAppareil()] = data.__modif;
+  data.__appareils = {};   /* les 10 appareils les plus recents suffisent */
+  Object.keys(vus).sort(function(a, b) { return vus[b] - vus[a]; }).slice(0, 10).forEach(function(a) { data.__appareils[a] = vus[a]; });
+  t[data.__modif] = fusionBase(data);
+  Object.keys(t).sort(function(a, b) { return b - a; }).slice(5).forEach(function(v) { delete t[v]; });
+  try { localStorage.setItem('sk__tente', JSON.stringify(t)); } catch(e) {}
+}
+/* empreintes de l'envoi sans reponse que le cloud a bien recu ; undefined s'il n'y en a pas */
+function _syncTenteRecue(lu) {
+  var t = _fuJson(localStorage.getItem('sk__tente')), vus = lu.data.__appareils;
+  return _fuObjet(t) && _fuObjet(vus) ? t[vus[_syncAppareil()]] : undefined;
 }
 /* → { data, version } ; null si le compte n'a encore rien ; leve une erreur si la lecture echoue
    (supabase-js ne leve pas d'exception : l'erreur est dans le resultat) */
@@ -125,7 +157,7 @@ async function _cloudEcrire(uid, data, version) {
 function _syncFusionner(lu) {
   mcEnregistrer();   /* le texte du cours ouvert doit etre dans la comparaison */
   var local = _syncDonnees(), envoi = _syncNum('sk__envoi');
-  var base = _fuJson(localStorage.getItem('sk__base'));
+  var base = _syncTenteRecue(lu) || _fuJson(localStorage.getItem('sk__base'));
   if (!_fuObjet(base)) base = _syncEnAttente() || !envoi ? (envoi && envoi === lu.version ? fusionBase(lu.data) : {}) : fusionBase(local);
   var cles = {}, ecrire = {}, aEnvoyer = false;
   Object.keys(local).concat(Object.keys(lu.data)).forEach(function(k) { if (k.indexOf('sk_') === 0 && k.indexOf('sk__') !== 0) cles[k] = 1; });
@@ -144,7 +176,9 @@ function _syncFusionner(lu) {
     /* memoire pleine : tout ou rien (une fusion a moitie ecrite passerait pour des suppressions) */
     try { poser(function(k) { return k in local ? local[k] : null; }); } catch(e2) {}
     skMemoirePleine();
-    throw new Error('mémoire du téléphone pleine');
+    var pleine = new Error('mémoire du téléphone pleine');
+    pleine.sansReprise = true;   /* reessayer tout seul ne ferait que repeter le message */
+    throw pleine;
   }
   var v = lu.version || 0;
   try { localStorage.setItem('sk__modif', String(aEnvoyer ? Math.max(Date.now(), v + 1, _syncNum('sk__modif')) : v)); } catch(e) {}
@@ -183,22 +217,37 @@ function _syncRafraichir(cles) {
 var _syncFile = Promise.resolve();
 function _syncEnFile(f) { var p = _syncFile.then(f); _syncFile = p.catch(function() {}); return p; }
 
+/* Envoi rate : on reessaie tout seul, de moins en moins souvent. Rien a faire en mode avion
+   (« online » relancera) ni si un envoi est deja prevu (nouvelle modif). */
+var SYNC_REPRISES = [5, 15, 30, 60, 120, 300];   /* secondes */
+var _syncEchecs = 0;
+function _syncReprise(e) {
+  if (e && e.sansReprise) return;
+  if (_syncTimer || navigator.onLine === false || !_syncPret() || !_syncEnAttente()) return;
+  _syncTimer = setTimeout(syncToCloud, SYNC_REPRISES[Math.min(_syncEchecs++, SYNC_REPRISES.length - 1)] * 1000);
+}
+
 function syncToCloud() {
   clearTimeout(_syncTimer); _syncTimer = null;
   if (!_syncPret()) return Promise.resolve(false);
   return _syncEnFile(async function() {
-    try { return await _syncEnvoyer(); }
-    catch(e) { console.warn('syncToCloud échoué:', e.message); return false; }
+    try {
+      var ok = await _syncEnvoyer();
+      if (ok) _syncEchecs = 0; else _syncReprise();
+      return ok;
+    }
+    catch(e) { console.warn('syncToCloud échoué:', e.message); _syncReprise(e); return false; }
   });
 }
 async function _syncEnvoyer() {
   if (!_syncPret()) return false;
   var uid = currentUser.id, version = _syncNum('sk__envoi') || undefined;
   /* 1er essai sans relire le cloud (cas normal : une seule requete). Refuse = un autre appareil a
-     enregistre entre-temps : on relit, on fusionne, et on recommence. */
+     enregistre entre-temps : on relit, on fusionne, et on recommence. Apres un envoi reste sans
+     reponse (sk__tente), on relit d'abord : il est peut-etre arrive. */
   for (var essai = 0; essai < 5; essai++) {
     var reset = localStorage.getItem('sk__reset');
-    if (!reset && (version === undefined || essai > 0)) {
+    if (!reset && (version === undefined || essai > 0 || localStorage.getItem('sk__tente'))) {
       var lu = await _cloudLire(uid);
       if (!_syncPret(uid)) return false;
       if (lu) _syncFusionner(lu);
@@ -210,7 +259,10 @@ async function _syncEnvoyer() {
     if (reset) {   /* « Reinitialiser » : le cloud est remplace, surtout pas fusionne */
       var r = await _syncDelai(_supa.from('user_data').upsert({ user_id: uid, data: data }, { onConflict: 'user_id' }));
       if (r.error) throw new Error(r.error.message);
-    } else ok = await _cloudEcrire(uid, data, version);
+    } else {
+      _syncNoterTente(data);
+      ok = await _cloudEcrire(uid, data, version);
+    }
     if (!_syncPret(uid)) return false;
     if (ok) {
       /* une modif faite pendant l'envoi garde sk__modif > sk__envoi : elle partira au prochain envoi */
@@ -235,12 +287,16 @@ function syncFromCloud() {
         /* deja a jour (rien de nouveau dans le cloud) : on ne reecrit rien */
         if (lu && lu.version && lu.version === _syncNum('sk__envoi')) { if (!localStorage.getItem('sk__base')) _syncNoterBase(lu.data, lu.version); }
         else if (lu) recu = _syncFusionner(lu).length > 0;
-      } else if (!(await _syncEnvoyer())) return { ok: false, recu: false };
+      } else if (!(await _syncEnvoyer())) { _syncReprise(); return { ok: false, recu: false }; }
     } catch(e) {
       console.warn('syncFromCloud échoué:', e.message);
+      _syncReprise(e);
       return { ok: false, recu: false };
     }
-    if (_syncEnAttente()) { try { await _syncEnvoyer(); } catch(e) { console.warn('syncToCloud échoué:', e.message); } }
+    if (_syncEnAttente()) {
+      try { if (!(await _syncEnvoyer())) _syncReprise(); }
+      catch(e) { console.warn('syncToCloud échoué:', e.message); _syncReprise(e); }
+    }
     return { ok: true, recu: recu };
   });
 }
@@ -263,7 +319,7 @@ document.addEventListener('visibilitychange', function() {
   if (!document.hidden) _syncAuRetour();
   else if (_syncEnAttente()) syncToCloud();
 });
-window.addEventListener('online', _syncAuRetour);
+window.addEventListener('online', function() { _syncEchecs = 0; _syncAuRetour(); });
 
 /* « Réinitialiser toutes mes données » : efface le telephone ET le cloud
    (avant : seul le telephone etait vide, et le cloud remettait tout a la connexion suivante) */

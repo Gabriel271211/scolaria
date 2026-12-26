@@ -88,7 +88,7 @@ Cible principale : **smartphone Android sous Chrome** (installable comme app PWA
 - **JAMAIS appelée directement par le client.** Tout passe par le proxy Supabase.
 - API compatible OpenAI (`/openai/v1/chat/completions`).
 - **Modèles utilisés** (définis à UN seul endroit : `AI_TEXT_MODEL` et `AI_VISION_MODELS` dans `js/ia.js`) :
-  - Texte : `openai/gpt-oss-120b` (avec `reasoning_effort: 'low'` pour rester rapide). Ses formules LaTeX sont converties en texte lisible par `_cleanMath()`.
+  - Texte : `openai/gpt-oss-120b` (avec `reasoning_effort: 'low'` pour rester rapide). Ses formules LaTeX sont converties en texte lisible par `_cleanMath()` (un vecteur en colonne devient `(x ; y)`) ; le chat affiche ses messages avec `chatMd()`, anciennes conversations comprises.
   - Vision (photos de cours/devoirs) : `qwen/qwen3.8-27b`
   - ⚠️ Groq supprime régulièrement des modèles → erreur `model_not_found` = l'IA ne répond plus. Il suffit de changer les noms dans `AI_TEXT_MODEL` / `AI_VISION_MODELS` (liste : https://console.groq.com/docs/models). Les anciens Llama 3.3 / Llama 4 ont disparu en 2026.
 - Supporte le **streaming SSE** (réponse token par token dans le chat) et le JSON classique.

@@ -323,40 +323,49 @@ function calcMoy() {
 ══════════════════════════════════════════════ */
 var vqCards=[], vqIdx=0, vqOk=0;
 var vqSpeech=null, vqListening=false, vqManualStop=false, vqCurrentAnswer='';
+var vqSujet='';      /* garde pour « Rejouer » et « Réessayer » */
+var vqNotees=0;      /* questions corrigees ou passees (une panne de l'IA ne compte pas) */
+var vqFait=false;    /* question deja envoyee : plus de micro ni de 2e envoi */
+var vqGen=0;         /* change a chaque ouverture, quiz ou fermeture : une reponse en retard est ignoree */
 
 function openVocalQuiz() {
   document.getElementById('vq-modal').classList.add('open');
   showVQForm();
 }
 function closeVocalQuiz() {
-  stopVocalListening();
+  stopVocalListening(); vqGen++;
   document.getElementById('vq-modal').classList.remove('open');
 }
 function showVQForm() {
   document.getElementById('vq-content').innerHTML =
     '<label class="rev-topic-lbl">Sujet ou thème</label>' +
-    '<input id="vq-topic" class="rev-topic-inp" placeholder="ex: Pythagore, la photosynthèse..." style="margin-bottom:14px" oninput="this.classList.remove(\'err\')">' +
+    '<input id="vq-topic" class="rev-topic-inp" placeholder="ex: Pythagore, la photosynthèse..." style="margin-bottom:14px" oninput="this.classList.remove(\'err\')" value="' + esc(vqSujet) + '">' +
     '<button class="rev-go-btn" onclick="startVQ()">' +
       '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 12a7 7 0 0014 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg>' +
       'Générer les questions' +
     '</button>';
 }
-async function startVQ() {
-  var topic = document.getElementById('vq-topic') ? document.getElementById('vq-topic').value.trim() : '';
+async function startVQ(rejouer) {
+  var champ = document.getElementById('vq-topic');
+  var topic = rejouer ? vqSujet : (champ ? champ.value.trim() : '');
   if (!topic) { var i=document.getElementById('vq-topic'); if(i)i.classList.add('err'); return; }
+  vqSujet = topic;
+  var gen = ++vqGen;
   document.getElementById('vq-content').innerHTML =
     '<div class="rev-loading"><div class="rev-spin"></div>' +
     '<div class="rev-loading-txt">Génération des questions...</div>' +
     '<div class="rev-loading-sub">Quelques secondes</div></div>';
   try {
-    var prompt = 'Génère exactement 8 flashcards sur le sujet EXACT : "' + topic + '" (niveau ' + getClasse() + ').\nFORMAT OBLIGATOIRE — uniquement ce tableau, rien d\'autre :\n| Question | Réponse |\n| --- | --- |\nToutes les questions doivent porter UNIQUEMENT sur "' + topic + '".';
+    var prompt = 'Génère exactement 8 flashcards sur le sujet EXACT : "' + topic + '" (niveau ' + getClasse() + ').\nFORMAT OBLIGATOIRE — uniquement ce tableau, rien d\'autre :\n| Question | Réponse |\n| --- | --- |\n' + FLASH_BARRE + 'Toutes les questions doivent porter UNIQUEMENT sur "' + topic + '".';
     var reply;
     reply = await callGroq([{role:'system',content:SCOLARIA_SYSTEM},{role:'user',content:prompt}], undefined, { niveau: 'revision' });
+    if (gen !== vqGen) return;
     vqCards = parseFlashCards(reply, 8);
     if (!vqCards.length) throw new Error('Aucune question générée — réessaie avec un autre sujet');
-    vqIdx=0; vqOk=0;
+    vqIdx=0; vqOk=0; vqNotees=0;
     renderVQCard();
   } catch(e) {
+    if (gen !== vqGen) return;
     document.getElementById('vq-content').innerHTML =
       '<div class="rev-err-box">'+esc(e.message)+'<br><button onclick="showVQForm()">Réessayer</button></div>';
   }
@@ -366,26 +375,26 @@ function renderVQCard() {
     /* Sauvegarder les stats quiz vocal pour la progression */
     try {
       var qStats = JSON.parse(localStorage.getItem('sk_quiz_stats') || '{"ok":0,"total":0}');
-      qStats.total += vqCards.length;
+      qStats.total += vqNotees;
       qStats.ok    += vqOk;
       localStorage.setItem('sk_quiz_stats', JSON.stringify(qStats));
     } catch(e) {}
     markActivity();
     updateHomeProgression();
-    var pct = Math.round(vqOk / vqCards.length * 100);
+    var pct = vqNotees ? Math.round(vqOk / vqNotees * 100) : 0;
     var clr = pct>=80?'var(--success)':pct>=50?'var(--accent)':'var(--danger)';
     document.getElementById('vq-content').innerHTML =
       '<div style="text-align:center;padding:20px 0">' +
-        '<div class="vq-score-circle" style="border-color:'+clr+';color:'+clr+';background:'+clr+'22">'+pct+'%</div>' +
+        '<div class="vq-score-circle" style="border-color:'+clr+';color:'+clr+';background:'+clr+'22">'+(vqNotees ? pct+'%' : '—')+'</div>' +
         '<div style="font-size:20px;font-weight:900;color:var(--tx);margin-bottom:6px">'+(pct>=80?'Excellent !':pct>=50?'Bien joué !':'Continue !')+'</div>' +
-        '<div style="font-size:13px;color:var(--mu);margin-bottom:24px">'+vqOk+' / '+vqCards.length+' correctes</div>' +
-        '<button class="rev-go-btn" onclick="startVQ()">Rejouer</button>' +
+        '<div style="font-size:13px;color:var(--mu);margin-bottom:24px">'+(vqNotees ? vqOk+' / '+vqNotees+' correctes' : 'Aucune réponse n\'a pu être corrigée')+(vqNotees && vqNotees < vqCards.length ? ' ('+(vqCards.length-vqNotees)+' non corrigée'+(vqCards.length-vqNotees>1?'s':'')+')' : '')+'</div>' +
+        '<button class="rev-go-btn" onclick="startVQ(true)">Rejouer</button>' +
         '<button class="rev-ia-btn-sec" style="margin-top:10px" onclick="showVQForm()">Nouveau sujet</button>' +
       '</div>';
     return;
   }
   var card = vqCards[vqIdx];
-  vqCurrentAnswer=''; vqManualStop=false; vqListening=false;
+  vqCurrentAnswer=''; vqManualStop=false; vqListening=false; vqFait=false;
   document.getElementById('vq-content').innerHTML =
     '<div style="text-align:center;font-size:12px;color:var(--mu);margin-bottom:8px;font-weight:700">'+(vqIdx+1)+' / '+vqCards.length+' &nbsp;·&nbsp; ✅ '+vqOk+'</div>' +
     '<div class="vq-card">' +
@@ -393,82 +402,121 @@ function renderVQCard() {
       '<button class="vq-mic" id="vq-mic-btn" onclick="toggleVocalAnswer()" aria-label="Enregistrer">' +
         '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 12a7 7 0 0014 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg>' +
       '</button>' +
-      '<div class="vq-transcript" id="vq-transcript">Appuie sur le micro et réponds à voix haute</div>' +
+      '<div class="vq-transcript" id="vq-transcript">Appuie sur le micro et réponds à voix haute, ou écris ta réponse</div>' +
+      '<textarea class="vq-ecrire" id="vq-ecrire" rows="2" placeholder="Ta réponse…" aria-label="Ta réponse"></textarea>' +
       '<div class="vq-feedback" id="vq-feedback" style="display:none"></div>' +
       '<div style="display:flex;gap:10px;margin-top:12px">' +
-        '<button id="vq-send-btn" onclick="vqSendAnswer()" style="display:none;flex:1;background:var(--accent);color:#fff;border:none;border-radius:12px;padding:13px;font-size:14px;font-weight:700;cursor:pointer;font-family:var(--fb)">Envoyer</button>' +
+        '<button id="vq-pass-btn" onclick="vqPasser()" style="flex:1;background:var(--card);color:var(--tx);border:1.5px solid var(--bord);border-radius:12px;padding:13px;font-size:14px;font-weight:700;cursor:pointer;font-family:var(--fb)">Passer</button>' +
+        '<button id="vq-send-btn" onclick="vqSendAnswer()" style="flex:1;background:var(--accent);color:#fff;border:none;border-radius:12px;padding:13px;font-size:14px;font-weight:700;cursor:pointer;font-family:var(--fb)">Envoyer</button>' +
         '<button id="vq-next-btn" onclick="vqNext()" style="display:none;flex:1;background:var(--success);color:#fff;border:none;border-radius:12px;padding:13px;font-size:14px;font-weight:700;cursor:pointer;font-family:var(--fb)">Suivant →</button>' +
       '</div>' +
     '</div>';
 }
 function toggleVocalAnswer() {
+  if (vqFait) return;
   if (vqListening) { stopVocalListening(); return; }
   vqCurrentAnswer=''; vqManualStop=false;
   startVocalListening();
 }
+function _vqTexte(id, txt) { var e=document.getElementById(id); if(e) e.textContent=txt; }
+/* La dictee remplit le champ : l'eleve peut corriger avant d'envoyer */
+function _vqChamp(txt) { var e=document.getElementById('vq-ecrire'); if(e) e.value=txt; }
+var VQ_ECRIS=' En attendant, écris ta réponse ci-dessous.';
+var VQ_ERREURS={
+  'not-allowed':'🎤 Le micro est bloqué. Pour l\'autoriser : dans Chrome, touche l\'icône à gauche de l\'adresse, puis Autorisations > Micro.',
+  'audio-capture':'🎤 Aucun micro trouvé.',
+  'network':'🎤 La dictée a besoin d\'internet.'
+};
+function vqErreurMicro(code) {
+  vqManualStop=true; vqListening=false;
+  var mb=document.getElementById('vq-mic-btn'); if(mb) mb.classList.remove('listening');
+  _vqTexte('vq-transcript',(VQ_ERREURS[code==='service-not-allowed'?'not-allowed':code]||'🎤 Le micro ne marche pas ici.')+VQ_ECRIS);
+}
 function startVocalListening() {
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { toast('Reconnaissance vocale non supportée — utilise Chrome'); return; }
-  vqSpeech = new SR();
-  vqSpeech.lang='fr-FR'; vqSpeech.continuous=false; vqSpeech.interimResults=true;
+  if (!SR) { vqErreurMicro(''); return; }
+  var gen=vqGen, idx=vqIdx, sp=new SR();
+  /* evenement en retard : autre question, quiz ferme ou reponse deja envoyee */
+  var perime=function(){ return gen!==vqGen || idx!==vqIdx || vqFait || sp!==vqSpeech; };
+  vqSpeech = sp;
+  sp.lang='fr-FR'; sp.continuous=false; sp.interimResults=true;
   var segFinal='';
-  vqSpeech.onstart = function() {
+  sp.onstart = function() {
+    if(perime()) return;
     vqListening=true; segFinal='';
     var mb=document.getElementById('vq-mic-btn'); if(mb) mb.classList.add('listening');
-    var tr=document.getElementById('vq-transcript');
-    if(tr && !vqCurrentAnswer) tr.textContent='🎤 Parle... (reclique pour arrêter)';
+    _vqTexte('vq-transcript','🎤 Parle... (reclique pour arrêter)');
   };
-  vqSpeech.onresult = function(e) {
+  sp.onresult = function(e) {
+    if(perime()) return;
     var interim='', final='';
     for(var i=e.resultIndex;i<e.results.length;i++){
       if(e.results[i].isFinal) final+=e.results[i][0].transcript;
       else interim+=e.results[i][0].transcript;
     }
     if(final) segFinal+=final;
-    var shown=(vqCurrentAnswer+(vqCurrentAnswer&&(segFinal||interim)?' ':'')+segFinal+interim).trim();
-    var tr=document.getElementById('vq-transcript'); if(tr) tr.textContent=shown||'🎤 Parle...';
+    _vqChamp((vqCurrentAnswer+(vqCurrentAnswer&&(segFinal||interim)?' ':'')+segFinal+interim).trim());
   };
-  vqSpeech.onend = function() {
+  sp.onend = function() {
+    if(perime()) return;
     if(segFinal) {
       vqCurrentAnswer=(vqCurrentAnswer+(vqCurrentAnswer?' ':'')+segFinal).trim();
-      var tr=document.getElementById('vq-transcript'); if(tr) tr.textContent=vqCurrentAnswer;
+      _vqChamp(vqCurrentAnswer);
     }
-    if(!vqManualStop && vqListening) { setTimeout(function(){if(!vqManualStop)startVocalListening();},120); return; }
+    if(!vqManualStop && vqListening) { setTimeout(function(){if(!vqManualStop&&!perime())startVocalListening();},120); return; }
     vqListening=false;
     var mb=document.getElementById('vq-mic-btn'); if(mb) mb.classList.remove('listening');
-    if(vqCurrentAnswer.trim()) { var sb=document.getElementById('vq-send-btn'); if(sb) sb.style.display='block'; }
+    if(vqCurrentAnswer) _vqTexte('vq-transcript','Vérifie ta réponse, puis envoie-la');
   };
-  vqSpeech.onerror = function(ev) {
-    if(ev.error==='no-speech'||ev.error==='aborted') return;
-    vqManualStop=true; vqListening=false;
-    var mb=document.getElementById('vq-mic-btn'); if(mb) mb.classList.remove('listening');
-    toast('Erreur micro : '+ev.error);
+  sp.onerror = function(ev) {
+    if(ev.error==='no-speech'||ev.error==='aborted'||perime()) return;
+    vqErreurMicro(ev.error);
   };
-  try{ vqSpeech.start(); } catch(e){ toast('Micro non disponible'); }
+  try{ sp.start(); } catch(e){ vqErreurMicro(''); }
 }
 function stopVocalListening() {
   vqManualStop=true; vqListening=false;
   try{ if(vqSpeech) vqSpeech.stop(); }catch(e){}
   var mb=document.getElementById('vq-mic-btn'); if(mb) mb.classList.remove('listening');
 }
+/* Une question = une seule reponse : tout est bloque des l'envoi (avant : renvoyer donnait 2 points) */
+function vqBloquer() {
+  vqFait=true;
+  stopVocalListening();
+  ['vq-mic-btn','vq-ecrire'].forEach(function(id){ var e=document.getElementById(id); if(e) e.disabled=true; });
+  ['vq-send-btn','vq-pass-btn','vq-transcript'].forEach(function(id){ var e=document.getElementById(id); if(e) e.style.display='none'; });
+}
+function vqRetour(txt, classe) {
+  var fb=document.getElementById('vq-feedback');
+  if(fb) { fb.style.display='block'; fb.textContent=txt; fb.className='vq-feedback'+(classe?' '+classe:''); }
+}
+function vqMontrerSuivant() { var nb=document.getElementById('vq-next-btn'); if(nb) nb.style.display='block'; }
 function vqSendAnswer() {
-  var t=(vqCurrentAnswer||'').trim();
-  if(!t){toast('Dicte d\'abord ta réponse');return;}
-  if(vqListening) stopVocalListening();
-  var sb=document.getElementById('vq-send-btn'); if(sb) sb.style.display='none';
+  if(vqFait) return;
+  var ch=document.getElementById('vq-ecrire'), t=ch?ch.value.trim():'';
+  if(!t){toast('Dicte ou écris d\'abord ta réponse');return;}
+  vqBloquer();
   checkVQAnswer(t);
 }
+function vqPasser() {
+  if(vqFait) return;
+  vqBloquer(); vqNotees++;
+  vqRetour('Exemple de bonne réponse : '+vqCards[vqIdx].a,'vq-ko');
+  vqMontrerSuivant();
+}
 async function checkVQAnswer(answer) {
-  var card=vqCards[vqIdx];
-  var fbEl=document.getElementById('vq-feedback'); if(!fbEl) return;
-  fbEl.style.display='block'; fbEl.textContent='⚡ Vérification...'; fbEl.className='vq-feedback';
+  var card=vqCards[vqIdx], gen=vqGen;
+  vqRetour('⚡ Vérification...');
   try{
     var c=await corrigerReponse(card.q, card.a, answer);
-    if(c.ok){vqOk++; fbEl.className='vq-feedback vq-ok';}
-    else{fbEl.className='vq-feedback vq-ko';}
-    fbEl.textContent=(c.ok?'✅ ':'❌ ')+c.expl;
-  }catch(e){fbEl.className='vq-feedback vq-ko';fbEl.textContent='Correction impossible. Exemple de bonne réponse : '+card.a;}
-  var nb=document.getElementById('vq-next-btn'); if(nb) nb.style.display='block';
+    if(gen!==vqGen) return;
+    vqNotees++; if(c.ok) vqOk++;
+    vqRetour((c.ok?'✅ ':'❌ ')+c.expl, c.ok?'vq-ok':'vq-ko');
+  }catch(e){
+    if(gen!==vqGen) return;
+    vqRetour('Correction impossible (cette question ne compte pas). Exemple de bonne réponse : '+card.a,'vq-ko');
+  }
+  vqMontrerSuivant();
 }
 function vqNext(){ vqIdx++; renderVQCard(); }
 
@@ -529,7 +577,7 @@ var scanImageData=null;
 function openScanCours() { document.getElementById('scan-modal').classList.add('open'); }
 function closeScanCours() {
   document.getElementById('scan-modal').classList.remove('open');
-  scanImageData=null;
+  scanImageData=null; _scanNum++;
   var prev=document.getElementById('scan-preview'); if(prev){prev.style.display='none';prev.src='';}
   var res=document.getElementById('scan-result'); if(res) res.innerHTML='';
   var acts=document.getElementById('scan-actions'); if(acts) acts.style.display='none';

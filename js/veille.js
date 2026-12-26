@@ -188,6 +188,12 @@ function vcCreate() {
 }
 
 /* ── Planning IA ── */
+function vcRefairePlan(id) {
+  var c = vcGet(id); if (!c) return;
+  var n = Object.keys(c.done || {}).filter(function(k) { return c.done[k]; }).length;
+  if (n && !confirm('Refaire le planning ? ' + (n > 1 ? 'Tes ' + n + ' tâches cochées seront décochées.' : 'Ta tâche cochée sera décochée.'))) return;
+  vcGenPlan(id);
+}
 var _vcGen = {};   /* plannings en cours de generation (id -> true) */
 async function vcGenPlan(id) {
   var c = vcGet(id); if (!c || _vcGen[id]) return;
@@ -277,7 +283,7 @@ function vcShowDetail(id) {
       '<div class="vc-switch' + (c.rappel ? ' on' : '') + '"></div></div>';
   html += '<div class="vc-actions">' +
     '<button class="rev-go-btn" style="margin-top:0" onclick="vcCreateFlash(\'' + c.id + '\')">Flashcards sur ces sujets</button>' +
-    '<button class="vc-btn2" onclick="vcGenPlan(\'' + c.id + '\')">Refaire le planning</button>' +
+    '<button class="vc-btn2" onclick="vcRefairePlan(\'' + c.id + '\')">Refaire le planning</button>' +
     '<button class="vc-btn2 del" onclick="vcDelete(\'' + c.id + '\')">Supprimer ce contrôle</button></div>';
   document.getElementById('vc-view').innerHTML = html;
 }

@@ -12,12 +12,42 @@ var revSession = [];
 var revIdx     = 0;
 var revScore   = { ok: 0, retry: 0 };
 
+/* Numero de la generation affichee a l'etape 4 : une generation que l'eleve n'attend plus
+   (retour, autre paquet ouvert) est enregistree sans lui prendre l'ecran. */
+var _revGen = 0;
+/* Cours utilise comme source : { auto: titre } quand il vient de « Mes cours »,
+   { utilise: true } quand il a deja servi. Vide au retour au menu, sinon le sujet suivant
+   etait genere a partir de l'ancien cours. */
+var _revSource = null;
+function revOublierCours() {
+  if (!_revSource) return;
+  var ta = document.getElementById('rev-cours-txt'), inp = document.getElementById('rev-topic');
+  if (ta) ta.value = '';
+  if (inp && _revSource.auto && inp.value.trim() === _revSource.auto) inp.value = '';
+  if (revCoursOn) revToggleCours();
+  _revSource = null;
+}
+/* Ouvre l'etape « duree » avec un cours de Mes cours */
+function revDepuisCours(titre, texte, type) {
+  var inp = document.getElementById('rev-topic'); if (inp) inp.value = titre;
+  if (!revCoursOn) revToggleCours();
+  var ta = document.getElementById('rev-cours-txt'); if (ta) ta.value = texte;
+  _revSource = { auto: titre, texte: texte };
+  revPickType(type);
+}
+/* Cours colle sans sujet : nom tire de sa premiere ligne */
+function revNomCours(cours) {
+  var l = String(cours || '').split('\n').map(function(x) { return x.replace(/[#*_`>|]/g, '').trim(); }).filter(function(x) { return /[a-zà-ÿ]/i.test(x); })[0] || '';
+  if (l.length > 40) l = l.slice(0, 40).replace(/\s+\S*$/, '') + '…';
+  return l || 'Cours';
+}
+
 function showRevStep(n) {
   for (var i = 1; i <= 4; i++) {
     var el = document.getElementById('rev-s' + i);
     if (el) el.style.display = (i === n) ? 'block' : 'none';
   }
-  if (n === 1) { renderRevDecks(); renderFavs(); }
+  if (n === 1) { revOublierCours(); renderRevDecks(); renderFavs(); }
 }
 
 var revDurLabels = {
@@ -84,6 +114,12 @@ async function revStart() {
   if (revCoursOn) {
     var ta = document.getElementById('rev-cours-txt');
     if (ta) cours = ta.value.trim();
+    /* cours venu de Mes cours, mais sujet change ensuite : lequel des deux ? */
+    if (cours && topic && _revSource && _revSource.auto && topic !== _revSource.auto && cours === _revSource.texte.trim() &&
+        !confirm('Utiliser encore ton cours « ' + _revSource.auto + ' » ?\n\nOK : questions tirées de ce cours.\nAnnuler : seulement le sujet « ' + topic + ' ».')) {
+      cours = '';
+      revOublierCours();
+    }
   }
   /* limite Groq gratuite = 8 000 jetons/minute (demande + reponse) : un cours entier ne passe pas */
   var REV_COURS_MAX = 7000;
@@ -100,7 +136,9 @@ async function revStart() {
   }
 
   var limit   = revGetLimit();
-  var subject = cours ? 'ce cours' : '"' + topic + '"';
+  /* notes au depart : l'eleve peut toucher un autre type pendant la generation */
+  var type = revCurType, dur = revCurDur, nom = topic || revNomCours(cours);
+  var gen = ++_revGen;
 
   /* Affiche l'étape 4 avec spinner */
   showRevStep(4);
@@ -109,7 +147,7 @@ async function revStart() {
   s4.innerHTML =
     '<div class="rev-sess-hdr">' +
       '<button class="rev-sess-close" onclick="showRevStep(1)">&#x2715;</button>' +
-      '<span class="rev-sess-lbl">' + (typeLabels[revCurType] || 'IA') + '</span>' +
+      '<span class="rev-sess-lbl">' + (typeLabels[type] || 'IA') + '</span>' +
     '</div>' +
     '<div class="rev-loading">' +
       '<div class="rev-spin"></div>' +
@@ -119,7 +157,7 @@ async function revStart() {
 
   /* Construire le prompt selon le type */
   var prompt = '';
-  if (revCurType === 'flashcards') {
+  if (type === 'flashcards') {
     var flashLogic =
       'RAISONNE COMME UN ELEVE DE ' + getClasse().toUpperCase() + ' QUI REVISE CE CHAPITRE POUR UN CONTROLE :\n' +
       '- Les questions portent sur le COEUR du sujet : definitions cles, formules, enonces, proprietes, methode pour appliquer, dans quels cas on utilise, et 1 a 2 exemples de calcul ou exercice type.\n' +
@@ -130,22 +168,22 @@ async function revStart() {
       prompt = 'Genere exactement ' + limit + ' flashcards de revision basees UNIQUEMENT sur ce cours.\n' +
         flashLogic +
         'FORMAT OBLIGATOIRE — uniquement ce tableau, rien d\'autre :\n' +
-        '| Question | Réponse |\n| --- | --- |\n| ... | ... |\n\n' +
+        '| Question | Réponse |\n| --- | --- |\n| ... | ... |\n' + FLASH_BARRE + '\n' +
         'COURS :\n' + cours;
     } else {
       prompt = 'Genere exactement ' + limit + ' flashcards de revision sur le sujet : "' + topic + '".\n' +
         flashLogic +
         'FORMAT OBLIGATOIRE — uniquement ce tableau, rien d\'autre :\n' +
-        '| Question | Réponse |\n| --- | --- |\n| ... | ... |\n' +
+        '| Question | Réponse |\n| --- | --- |\n| ... | ... |\n' + FLASH_BARRE +
         'Les questions doivent porter UNIQUEMENT sur "' + topic + '". Aucun texte avant ni apres le tableau.';
     }
-  } else if (revCurType === 'fiche') {
+  } else if (type === 'fiche') {
     var ficheDepth = {
       express: 'PROFONDEUR EXPRESS : 3 sections MAXIMUM (les plus importantes uniquement). 2-3 puces très courtes par section. Aller droit au but.',
       normal:  'PROFONDEUR NORMALE : 4-5 sections. 3-5 puces par section. Tous les points importants couverts.',
       complet: 'PROFONDEUR COMPLÈTE : toutes les sections obligatoires de la matière. 5-8 puces par section avec sous-détails. Exemples développés step by step. Toutes les exceptions et pièges. Fiche exhaustive.'
     };
-    var depthInstr = ficheDepth[revCurDur] || ficheDepth.normal;
+    var depthInstr = ficheDepth[dur] || ficheDepth.normal;
     if (cours) {
       prompt = 'Fais une fiche de révision basée UNIQUEMENT sur ce cours.\n' +
         depthInstr + '\n' +
@@ -157,7 +195,7 @@ async function revStart() {
         'FORMAT OBLIGATOIRE : ##FICHE##, TITRE:, MATIERE:, SECTION: (noms adaptés à la matière selon les règles reçues), RETENIR:, ##FINFICHE##.\n' +
         'ZÉRO paragraphe — tout en puces bullet. Respecte exactement les SECTIONS OBLIGATOIRES de la matière. Niveau ' + getClasse() + '.';
     }
-  } else if (revCurType === 'quiz') {
+  } else if (type === 'quiz') {
     if (cours) {
       prompt = 'Génère une interrogation de ' + limit + ' questions basées UNIQUEMENT sur ce cours (niveau ' + getClasse() + ').\n' +
         'Mix : QCM (4 choix), vrai/faux, réponse courte. Donne la correction complète à la fin.\n\n' +
@@ -176,71 +214,71 @@ async function revStart() {
   }
 
   /* Système adapté selon la matière pour les fiches */
-  var detectedMat = (revCurType === 'fiche') ? detectMat(topic + ' ' + cours) : '';
-  var activeSys = (revCurType === 'fiche') ? buildFicheSys(detectedMat) : SCOLARIA_SYSTEM;
+  var detectedMat = (type === 'fiche') ? detectMat(topic + ' ' + cours) : '';
+  var activeSys = (type === 'fiche') ? buildFicheSys(detectedMat) : SCOLARIA_SYSTEM;
 
   /* Tokens max selon profondeur et type */
   var revMaxTok = 1600;
-  if (revCurType === 'fiche') {
-    revMaxTok = revCurDur === 'express' ? 900 : revCurDur === 'complet' ? 2800 : 1600;
-  } else if (revCurType === 'quiz') {
-    revMaxTok = revCurDur === 'express' ? 800 : revCurDur === 'complet' ? 2200 : 1400;
-  } else if (revCurType === 'flashcards') {
-    revMaxTok = revCurDur === 'express' ? 700 : revCurDur === 'complet' ? 1800 : 1100;
+  if (type === 'fiche') {
+    revMaxTok = dur === 'express' ? 900 : dur === 'complet' ? 2800 : 1600;
+  } else if (type === 'quiz') {
+    revMaxTok = dur === 'express' ? 800 : dur === 'complet' ? 2200 : 1400;
+  } else if (type === 'flashcards') {
+    revMaxTok = dur === 'express' ? 700 : dur === 'complet' ? 1800 : 1100;
   }
 
   try {
+    if (cours && !_revSource) _revSource = { utilise: true };
     var reply = await callGroq([
       { role: 'system', content: activeSys },
       { role: 'user', content: prompt }
     ], revMaxTok, { niveau: 'revision' });
 
-    if (revCurType === 'flashcards') {
+    var attend = revAttend(gen);
+    if (type === 'flashcards') {
       var cards = parseFlashCards(reply, limit);
       if (cards.length < 1) {
+        if (!attend) { toast('Les flashcards « ' + nom + ' » n\'ont pas pu être créées.', 4000); return; }
         s4.innerHTML =
           '<div class="rev-sess-hdr"><button class="rev-sess-close" onclick="showRevStep(1)">&#x2715;</button><span class="rev-sess-lbl">Erreur</span></div>' +
           '<div class="rev-err-box">Les flashcards n’ont pas pu être créées.<br><small>' + esc(reply.substring(0,120)) + '...</small>' +
           '<button onclick="showRevStep(3)">Réessayer</button></div>';
         return;
       }
-      revStartSession(cards);
-      saveRevDeck(topic || 'Cours', cards);
-      addToHist('flashcards', topic || 'Cours', 'Flashcards', reply);
+      nom = saveRevDeck(nom, cards);
+      revVersHist('flashcards', nom, 'Flashcards', reply, attend);
+      if (attend) revStartSession(cards); else revPretAilleurs('Flashcards', nom);
     } else {
-      var label = typeLabels[revCurType] || 'Résultat';
-      window._revLastReply = reply;
-      window._revLastLabel = label;
-      window._revLastTopic = topic || 'Cours';
-      window._revLastType  = revCurType;
-      addToHist(revCurType, topic || 'Cours', label, reply);
-      var _genFav = (function(){ var h=loadHist(); for(var i=0;i<h.length;i++){if(h[i].id===_histCurrentId)return h[i].fav;} return false; })();
-      var _ff = _genFav ? '#f59e0b' : 'none';
-      var _fs = _genFav ? '#f59e0b' : 'var(--mu)';
+      var label = typeLabels[type] || 'Résultat';
+      if (type === 'fiche') compterFiche();
+      var hid = revVersHist(type, nom, label, reply, attend);
+      if (!attend) { revPretAilleurs(label, nom); return; }
+      var _ff = 'none', _fs = 'var(--mu)';
       var previewIcons = { fiche: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>', quiz: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>', resume: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="11" x2="15" y2="11"/><line x1="3" y1="16" x2="18" y2="16"/></svg>' };
-      var icon = previewIcons[revCurType] || previewIcons.fiche;
+      var icon = previewIcons[type] || previewIcons.fiche;
       s4.innerHTML =
         '<div class="rev-sess-hdr">' +
           '<button class="rev-sess-close" onclick="showRevStep(1)">&#x2715;</button>' +
           '<span class="rev-sess-lbl">' + label + '</span>' +
         '</div>' +
-        '<div class="rev-result-preview" onclick="openRevFullscreen()">' +
+        '<div class="rev-result-preview" onclick="reopenHist(' + hid + ')">' +
           '<div class="rev-result-preview-icon">' + icon + '</div>' +
           '<div class="rev-result-preview-info">' +
             '<div class="rev-result-preview-name">' + label + ' prête !</div>' +
-            '<div class="rev-result-preview-sub">' + esc(window._revLastTopic) + ' — Touche pour voir</div>' +
+            '<div class="rev-result-preview-sub">' + esc(nom) + ' — Touche pour voir</div>' +
           '</div>' +
           '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--mu)" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>' +
         '</div>' +
         '<div style="display:flex;gap:8px;margin-top:16px">' +
-          '<button onclick="openRevFullscreen()" style="flex:1;padding:14px;border:none;border-radius:14px;background:var(--accent);color:#fff;font-size:14px;font-weight:800;font-family:var(--fb);cursor:pointer">Voir le résultat</button>' +
-          '<button id="gen-fav-btn" onclick="toggleFavGen()" style="width:52px;height:52px;border-radius:14px;border:1.5px solid var(--bord);background:var(--card);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;-webkit-tap-highlight-color:transparent">' +
+          '<button onclick="reopenHist(' + hid + ')" style="flex:1;padding:14px;border:none;border-radius:14px;background:var(--accent);color:#fff;font-size:14px;font-weight:800;font-family:var(--fb);cursor:pointer">Voir le résultat</button>' +
+          '<button id="gen-fav-btn" onclick="toggleFav(' + hid + ',\'gen-fav-ico\')" style="width:52px;height:52px;border-radius:14px;border:1.5px solid var(--bord);background:var(--card);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;-webkit-tap-highlight-color:transparent">' +
             '<svg id="gen-fav-ico" viewBox="0 0 24 24" width="20" height="20" fill="' + _ff + '" stroke="' + _fs + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' +
           '</button>' +
         '</div>' +
         '<button class="rev-ia-btn-sec" style="margin-top:8px;width:100%" onclick="showRevStep(1)">Retour accueil</button>';
     }
   } catch(err) {
+    if (!revAttend(gen)) { toast(nom + ' : ' + err.message, 4000); return; }
     s4.innerHTML =
       '<div class="rev-sess-hdr"><button class="rev-sess-close" onclick="showRevStep(1)">&#x2715;</button><span class="rev-sess-lbl">Erreur</span></div>' +
       '<div class="rev-err-box">Erreur : ' + esc(err.message) + '<br><br>' +
@@ -248,6 +286,29 @@ async function revStart() {
         '<br><button onclick="showRevStep(3)">Réessayer</button>' +
       '</div>';
   }
+}
+
+/* L'eleve regarde-t-il encore l'attente de CETTE generation ? */
+function revAttend(gen) {
+  var s4 = document.getElementById('rev-s4');
+  return gen === _revGen && !!s4 && s4.style.display !== 'none';
+}
+/* Range dans l'historique ; sans l'eleve devant, le contenu ouvert a l'ecran reste le contenu courant (etoile) */
+function revVersHist(type, nom, label, reply, attend) {
+  var avant = _histCurrentId, id = addToHist(type, nom, label, reply);
+  if (!attend) _histCurrentId = avant;
+  return id;
+}
+function revPretAilleurs(label, nom) {
+  toast(label + ' « ' + nom + ' » : c\'est prêt dans Révisions', 4500);
+  renderRevDecks(); renderFavs();
+}
+/* Anneau « Fiches » : une fiche compte une fois, a sa creation (avant : a chaque ouverture) */
+function compterFiche() {
+  var n = parseInt(localStorage.getItem('sk_fiche_count') || '0', 10) || 0;
+  skEcrire('sk_fiche_count', String(n + 1));
+  scheduleSync();
+  updateHomeProgression();
 }
 
 function openRevFullscreen() {
@@ -260,12 +321,7 @@ function openRevFullscreen() {
   document.getElementById('rev-fs-title').textContent = label + (topic ? ' — ' + topic : '');
 
   if (type === 'fiche') {
-    try {
-      var n = parseInt(localStorage.getItem('sk_fiche_count') || '0') + 1;
-      localStorage.setItem('sk_fiche_count', String(n));
-    } catch(e) {}
     markActivity();
-    updateHomeProgression();
     body.innerHTML = parseFicheV2(window._revLastReply || '', topic);
     body.className = 'paper-bg';
   } else {
@@ -290,6 +346,17 @@ function closeRevFullscreen() {
   if (fs) fs.style.display = 'none';
 }
 
+/* Consigne ajoutee aux demandes de flashcards */
+var FLASH_BARRE = 'Dans une question ou une réponse, écris la barre verticale \\| (valeur absolue : \\|x\\|).\n';
+/* Cellules d'une ligne de tableau. La barre sert aussi a |x| : « \| » est toujours du texte, et une
+   vraie separation a un espace de chaque cote (« Que vaut |−5| ? | 5 »). Tableau serre (|a|b|) : toute barre separe. */
+function tabCellules(ligne) {
+  var t = String(ligne).trim().replace(/\\\|/g, '\uE002').replace(/^\|/, '').replace(/\|$/, '');
+  var c = t.split(/(?:^|\s)\|(?=\s|$)/);
+  if (c.length < 2) c = t.split('|');
+  return c.map(function(x) { return x.trim().replace(/\uE002/g, '|'); });
+}
+
 /* Parse un tableau markdown | Question | Reponse | en tableau de cards {q, a} */
 function parseFlashCards(md, limit) {
   var cards = [];
@@ -300,7 +367,7 @@ function parseFlashCards(md, limit) {
     if (!l.startsWith('|')) { pastSep = false; continue; }
     /* Ligne séparateur ---|--- */
     if (/^\|\s*[-:]+\s*\|/.test(l)) { pastSep = true; continue; }
-    var parts = l.split('|').map(function(p){ return p.trim(); }).filter(Boolean);
+    var parts = tabCellules(l).filter(Boolean);
     if (parts.length < 2) continue;
     /* Ignorer la ligne d'en-tête (Question / Réponse / Q / R) */
     if (/^(question|q)$/i.test(parts[0])) continue;
@@ -315,6 +382,7 @@ function parseFlashCards(md, limit) {
 }
 
 function revStartSession(cards) {
+  _revGen++;   /* une generation encore en cours ne remplacera pas cette seance */
   revSession = cards;
   revIdx = 0;
   revScore = { ok: 0, retry: 0 };
@@ -401,25 +469,27 @@ function revShowResult() {
     '</div>';
 }
 
+function loadDecks() {
+  try { var d = JSON.parse(localStorage.getItem('sk_decks') || '[]'); return Array.isArray(d) ? d : []; } catch(e) { return []; }
+}
+function saveDecks(decks) { skEcrire('sk_decks', JSON.stringify(decks)); scheduleSync(); }
+/* Ajoute un paquet, sans jamais en remplacer ni en supprimer un autre. Renvoie son nom (« Pythagore (2) » si pris). */
 function saveRevDeck(name, cards) {
-  try {
-    var decks = JSON.parse(localStorage.getItem('sk_decks') || '[]');
-    var idx = -1;
-    for (var i = 0; i < decks.length; i++) { if (decks[i].name === name) { idx = i; break; } }
-    var d = { id: Date.now(), name: name, cards: cards, date: new Date().toLocaleDateString('fr-FR',{day:'numeric',month:'short'}), count: cards.length };
-    if (idx >= 0) { decks[idx] = d; } else { decks.unshift(d); }
-    if (decks.length > 20) decks = decks.slice(0, 20);
-    skEcrire('sk_decks', JSON.stringify(decks));
-  } catch(e) {}
-  scheduleSync();
+  var decks = loadDecks(), nom = name, n = 1;
+  while (decks.some(function(d) { return d.name === nom; })) nom = name + ' (' + (++n) + ')';
+  decks.unshift({ id: Date.now(), name: nom, cards: cards, date: new Date().toLocaleDateString('fr-FR',{day:'numeric',month:'short'}), count: cards.length });
+  saveDecks(decks);
+  return nom;
 }
 function deleteRevDeck(id) {
-  try {
-    var decks = JSON.parse(localStorage.getItem('sk_decks') || '[]');
-    skEcrire('sk_decks', JSON.stringify(decks.filter(function(d){ return d.id !== id; })));
-    renderRevDecks();
-  } catch(e) {}
-  scheduleSync();
+  var decks = loadDecks(), i = decks.findIndex(function(d) { return d.id === id; });
+  if (i < 0) return;
+  var d = decks.splice(i, 1)[0];
+  saveDecks(decks); renderRevDecks();
+  toastAnnuler('Paquet supprimé', function() {
+    var l = loadDecks(); l.splice(Math.min(i, l.length), 0, d);
+    saveDecks(l); renderRevDecks();
+  });
 }
 function launchRevDeck(id) {
   try {
@@ -429,6 +499,8 @@ function launchRevDeck(id) {
     }
   } catch(e) {}
 }
+var REV_DECKS_VUS = 8, _revDecksTous = false;
+function revDecksTous() { _revDecksTous = !_revDecksTous; renderRevDecks(); }
 function renderRevDecks() {
   var el = document.getElementById('rev-decks-s1');
   if (!el) return;
@@ -439,7 +511,7 @@ function renderRevDecks() {
       return;
     }
     var ico = '<svg viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" rx="2"/><rect x="2" y="4" width="16" height="12" rx="2"/></svg>';
-    el.innerHTML = decks.slice(0,8).map(function(d) {
+    el.innerHTML = (_revDecksTous ? decks : decks.slice(0, REV_DECKS_VUS)).map(function(d) {
       return '<div class="rev-deck-card" style="cursor:pointer" onclick="launchRevDeck(' + d.id + ')">' +
         '<div class="rev-deck-icon">' + ico + '</div>' +
         '<div class="rev-deck-info">' +
@@ -450,7 +522,7 @@ function renderRevDecks() {
           '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--mu)" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>' +
         '</button>' +
       '</div>';
-    }).join('');
+    }).join('') + (decks.length > REV_DECKS_VUS ? '<button class="rev-deck-tous" onclick="revDecksTous()">' + (_revDecksTous ? 'Voir moins' : 'Tout voir (' + decks.length + ' paquets)') + '</button>' : '');
   } catch(e) {
     el.innerHTML = '<div class="rev-deck-empty">Aucune flashcard sauvegardée.</div>';
   }

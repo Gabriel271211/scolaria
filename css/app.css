@@ -1506,6 +1506,9 @@ body.dark #hdr-streak-badge { background: #2a2110; border-color: #5a4516; color:
 .vq-mic.listening{background:var(--danger);box-shadow:0 4px 20px rgba(239,68,68,.5);animation:vqpulse 1s ease-in-out infinite}
 @keyframes vqpulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4),0 4px 20px rgba(239,68,68,.5)}50%{box-shadow:0 0 0 14px rgba(239,68,68,0),0 4px 20px rgba(239,68,68,.5)}}
 .vq-transcript{font-size:13px;color:var(--mu);min-height:22px;margin:8px 0 4px;font-style:italic;line-height:1.5}
+.vq-ecrire{width:100%;box-sizing:border-box;border:1.5px solid var(--bord);border-radius:12px;padding:12px;font-size:15px;font-family:var(--fb);background:var(--card);color:var(--tx);resize:none;margin-top:6px}
+.vq-mic:disabled{opacity:.35;box-shadow:none;cursor:default}
+.rev-deck-tous{width:100%;background:none;border:none;color:var(--accent);font-size:13px;font-weight:700;font-family:var(--fb);padding:12px;cursor:pointer}
 .vq-feedback{font-size:13px;font-weight:600;padding:10px 14px;border-radius:10px;margin-top:10px;line-height:1.5}
 .vq-ok{background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0}
 .vq-ko{background:#fee2e2;color:#dc2626;border:1px solid #fca5a5}
@@ -1667,7 +1670,10 @@ body.dark #hdr-streak-badge { background: #2a2110; border-color: #5a4516; color:
 .prof-save-btn:active{opacity:.87}
 .prof-reset-btn{width:100%;padding:11px;background:transparent;border:1.5px solid rgba(239,68,68,.35);color:var(--danger);border-radius:12px;font-size:13px;font-family:var(--fb);font-weight:700;cursor:pointer;margin-top:8px}
 /* ── TOAST ── */
-#sk-toast{position:fixed;bottom:calc(var(--nav-h) + 16px);left:50%;transform:translateX(-50%) translateY(12px);background:rgba(20,20,20,.92);color:#fff;padding:11px 22px;border-radius:28px;font-size:13px;font-weight:600;z-index:9100;opacity:0;transition:opacity .22s,transform .22s;pointer-events:none;white-space:nowrap;max-width:88vw;text-align:center;backdrop-filter:blur(4px)}
+#sk-toast{position:fixed;bottom:calc(var(--nav-h) + 16px);left:50%;transform:translateX(-50%) translateY(12px);background:rgba(20,20,20,.92);color:#fff;padding:11px 22px;border-radius:28px;font-size:13px;font-weight:600;z-index:9100;opacity:0;transition:opacity .22s,transform .22s;pointer-events:none;width:max-content;max-width:88vw;box-sizing:border-box;text-align:center;backdrop-filter:blur(4px)}
+#sk-toast.act{display:flex;align-items:center;gap:10px;padding:5px 8px 5px 20px}
+#sk-toast.act.show{pointer-events:auto}
+#sk-toast button{background:none;border:none;color:#a5b4fc;font:inherit;font-weight:800;padding:10px 12px;cursor:pointer}
 #sk-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 
 /* ── FICHE STYLE MANUSCRIT (paper) ── */

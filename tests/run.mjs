@@ -1327,6 +1327,18 @@ async function testsFonctions(o) {
     egal(r, ['En retard', 'urgent', 'Aujourd\'hui', 'urgent', 'semaine', 'plus', 'Sans date']);
   });
 
+  await test('Vecteurs lisibles dans le chat, même dans une ancienne conversation', async () => {
+    const r = await o.ev('(function() { var h = chatHistory, ls = localStorage.getItem("sk_chat");' +
+      'localStorage.setItem("sk_chat", JSON.stringify([{ role: "user", content: "les vecteurs" }, { role: "assistant", content: ' +
+      JSON.stringify('\\[ \\vec{u}+\\vec{v} = \\begin{pmatrix}u_{x}+v_{x}\\\\u_{y}+v_{y}\\end{pmatrix} \\]') + ' }]));' +
+      'loadChatLS(); var m = document.querySelectorAll("#chat-msgs .msg-ai"), html = m[m.length - 1].innerHTML.trim();' +
+      'chatHistory = h; if (ls === null) localStorage.removeItem("sk_chat"); else localStorage.setItem("sk_chat", ls); loadChatLS(); return html; })()');
+    egal(r.replace(/<p>\s*/, '<p>').replace(/\s*<\/p>/, '</p>'), '<p><span class="vecteur">u</span>+<span class="vecteur">v</span> = (u<sub>x</sub>+v<sub>x</sub> ; u<sub>y</sub>+v<sub>y</sub>)</p>');
+    egal(await o.ev('chatMd("u_(n+1) = 2u_n, mon_fichier_x, `a_b`")'), '<p>u<sub>n+1</sub> = 2u<sub>n</sub>, mon_fichier_x, <code>a_b</code></p>');
+    egal(await o.ev('chatMd("2\\\\vec{AB} = k\\\\vec{u} + \\\\vec{0}")'), '<p>2<span class="vecteur">AB</span> = k<span class="vecteur">u</span> + <span class="vecteur">0</span></p>');
+    egal(await o.ev('mdToHtml("u_x")'), '<p>u_x</p>', 'les autres écrans ne changent pas');
+  });
+
   await test('Verdict du correcteur (_verdictOk)', async () => {
     const r = await o.ev('["CORRECT", "**CORRECT** bravo", "Ta réponse est CORRECTE ? CORRECT.", "INCORRECT", "**INCORRECT**", "pas correct", "", "Je ne sais pas"].map(_verdictOk)');
     egal(r, [true, true, true, false, false, false, false, false]);
@@ -1376,6 +1388,10 @@ async function testsFonctions(o) {
     await md('```python\nif a < b:\n    x = 2*3*4\n```', '<pre><code>if a &lt; b:\n    x = 2*3*4</code></pre>');
     const f = async (t, attendu) => egal(await o.ev('_cleanMath(' + JSON.stringify(t) + ')'), attendu, t);
     await f('\\vec{u}', 'u\u20D7');
+    await f('\\vec{u}+\\vec{v} = \\begin{pmatrix}u_{x}+v_{x}\\\\u_{y}+v_{y}\\end{pmatrix}', 'u\u20D7+v\u20D7 = (u_x+v_x ; u_y+v_y)');
+    await f('$$\n\\vec u\\begin{pmatrix}\n3\\\\\n-2\n\\end{pmatrix}\n$$', '\nu\u20D7(3 ; -2)\n');
+    await f('\\vec{u} = \\begin{pmatrix}3\\\\-', 'u\u20D7 = (3 ; -');
+    await f('\\begin{pmatrix}\\frac{1}{2}\\\\3\\end{pmatrix}, \\|\\vec{u}\\| = \\lVert \\vec{u} \\rVert', '((1)/(2) ; 3), ‖u\u20D7‖ = ‖u\u20D7 ‖');
     await f('x \\in \\mathbb{R}', 'x ∈ ℝ');
     await f('\\frac{1+\\frac{1}{2}}{x^{2}}', '(1+(1)/(2))/(x²)');
     await f('$\\sqrt{\\frac{a}{b}}$', '√((a)/(b))');

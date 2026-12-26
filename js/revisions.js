@@ -409,14 +409,14 @@ function saveRevDeck(name, cards) {
     var d = { id: Date.now(), name: name, cards: cards, date: new Date().toLocaleDateString('fr-FR',{day:'numeric',month:'short'}), count: cards.length };
     if (idx >= 0) { decks[idx] = d; } else { decks.unshift(d); }
     if (decks.length > 20) decks = decks.slice(0, 20);
-    localStorage.setItem('sk_decks', JSON.stringify(decks));
+    skEcrire('sk_decks', JSON.stringify(decks));
   } catch(e) {}
   scheduleSync();
 }
 function deleteRevDeck(id) {
   try {
     var decks = JSON.parse(localStorage.getItem('sk_decks') || '[]');
-    localStorage.setItem('sk_decks', JSON.stringify(decks.filter(function(d){ return d.id !== id; })));
+    skEcrire('sk_decks', JSON.stringify(decks.filter(function(d){ return d.id !== id; })));
     renderRevDecks();
   } catch(e) {}
   scheduleSync();

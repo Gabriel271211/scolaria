@@ -24,7 +24,9 @@ var SYNC_KEYS = [
    sk__modif = date de la derniere modification locale ; sk__envoi = date de la derniere
    version bien enregistree dans le cloud. sk__modif > sk__envoi : des changements ne sont
    pas encore dans le cloud (hors ligne, app fermee trop vite, erreur reseau...) : le cloud
-   ne doit JAMAIS les ecraser. Le cloud garde __modif pour savoir quelle version est la plus recente.
+   ne doit JAMAIS les ecraser. Le cloud garde __modif = numero de sa version.
+   sk__base = empreintes de la version sk__envoi : permet de fusionner element par element quand
+   un autre appareil a aussi enregistre (js/fusion.js). sk__proprio = compte a qui sont ces donnees.
    (cles sk__ = techniques, jamais copiees depuis le cloud) */
 function _syncNum(k) { return +(localStorage.getItem(k) || 0) || 0; }
 function _syncEnAttente() { return _syncNum('sk__modif') > _syncNum('sk__envoi'); }
@@ -37,73 +39,240 @@ function scheduleSync() {
   _syncTimer = setTimeout(syncToCloud, 3000);
 }
 
-async function syncToCloud() {
-  clearTimeout(_syncTimer); _syncTimer = null;
-  if (!currentUser || !_supa) return false;
-  var modif = _syncNum('sk__modif');
-  var data = { __modif: modif };
-  SYNC_KEYS.forEach(function(k) {
-    var v = localStorage.getItem(k);
-    if (v !== null) data[k] = v;
-  });
-  for (var i = 0; i < localStorage.length; i++) {
-    var key = localStorage.key(i);
-    if (key && key.startsWith('sk_day_')) data[key] = localStorage.getItem(key);
+/* ── Donnees rattachees a UN compte ──
+   sk__proprio = identifiant du compte a qui sont les donnees du telephone. Si un AUTRE eleve se
+   connecte (session du premier expiree), ses donnees ne sont ni montrees ni envoyees : elles sont
+   retirees, ou mises de cote (sk__isole_<compte>) si elles n'etaient pas encore dans le cloud. */
+function _syncPret(uid) {
+  return !!(_supa && currentUser && (!uid || currentUser.id === uid) && localStorage.getItem('sk__proprio') === currentUser.id);
+}
+function _clesEleve() {
+  return Object.keys(localStorage).filter(function(k) { return k.indexOf('sk_') === 0 && k !== 'sk_theme' && k.indexOf('sk__isole_') !== 0; });
+}
+function _isolerDonnees(id) {
+  var garde = _syncEnAttente() ? {} : null;
+  _clesEleve().forEach(function(k) { if (garde) garde[k] = localStorage.getItem(k); localStorage.removeItem(k); });
+  if (garde) { try { localStorage.setItem('sk__isole_' + id, JSON.stringify(garde)); } catch(e) {} }
+  try { if ('caches' in window) caches.delete('scolaria-data').catch(function() {}); } catch(e) {}   /* rappels de controles */
+}
+/* renvoie true si les donnees du telephone ont change de proprietaire */
+function _verifierProprio(user) {
+  var p = localStorage.getItem('sk__proprio'), change = false;
+  if (p === user.id) return false;
+  if (p) { _isolerDonnees(p); change = true; }
+  else if (window._fbConnexion && SYNC_KEYS.some(function(k) { return localStorage.getItem(k) !== null; })) {
+    /* donnees d'avant cette version : on ne sait pas a qui elles sont, on demande */
+    var prof = _fuJson(localStorage.getItem('sk_prof')) || {};
+    if (!confirm('Ce téléphone contient déjà des cours et devoirs' + (prof.prenom ? ' de « ' + prof.prenom + ' »' : '') + '. Sont-ils à toi ?\n\nOK : on les garde dans ton compte.\nAnnuler : ils sont retirés, tu ne verras que les tiens.')) {
+      _isolerDonnees('inconnu'); change = true;
+    }
   }
-  try {
-    /* supabase-js ne leve pas d'exception : l'erreur est dans le resultat */
-    var r = await _supa.from('user_data').upsert({ user_id: currentUser.id, data: data }, { onConflict: 'user_id' });
-    if (r.error) throw new Error(r.error.message);
-    /* une modif faite pendant l'envoi garde sk__modif > sk__envoi : elle partira au prochain envoi */
-    try { localStorage.setItem('sk__envoi', String(modif)); } catch(e2) {}
-    return true;
-  } catch(e) {
-    console.warn('syncToCloud échoué:', e.message);
-    return false;
+  var cle = 'sk__isole_' + user.id, repris = _fuJson(localStorage.getItem(cle));
+  if (_fuObjet(repris)) {
+    localStorage.removeItem(cle);
+    Object.keys(repris).forEach(function(k) { try { localStorage.setItem(k, repris[k]); } catch(e) {} });
   }
+  try { localStorage.setItem('sk__proprio', user.id); } catch(e) {}
+  return change;
 }
 
-async function syncFromCloud() {
-  if (!currentUser || !_supa) return;
-  try {
-    var res = await _supa.from('user_data').select('data').eq('user_id', currentUser.id).maybeSingle();
-    if (res.error) throw new Error(res.error.message);
-    var remote = (res.data && res.data.data) || null;
-    var rModif = remote ? (+remote.__modif || 0) : 0;
-    /* changements locaux pas encore envoyes et plus recents que le cloud : c'est eux qu'on garde */
-    if (_syncEnAttente() && _syncNum('sk__modif') > rModif) { await syncToCloud(); return; }
-    if (!remote) return;
-    /* deja a jour (rien de nouveau dans le cloud) : on ne reecrit rien */
-    if (rModif && rModif === _syncNum('sk__envoi') && !_syncEnAttente()) return false;
-    Object.keys(remote).forEach(function(k) {
-      if (k.indexOf('sk_') === 0 && k.indexOf('sk__') !== 0) {
-        try { localStorage.setItem(k, remote[k]); } catch(e2) {}
-      }
-    });
-    try { localStorage.setItem('sk__modif', String(rModif)); localStorage.setItem('sk__envoi', String(rModif)); } catch(e3) {}
-    return true;   /* des donnees du cloud ont ete copiees sur le telephone */
-  } catch(e) {
-    console.warn('syncFromCloud échoué:', e.message);
+/* ── Acces au cloud ── */
+/* un reseau fige ne doit pas bloquer la file : au bout de 20 s, c'est un echec (on reessaiera) */
+function _syncDelai(p) {
+  var t;
+  return Promise.race([p, new Promise(function(_, non) { t = setTimeout(function() { non(new Error('le cloud ne répond pas')); }, 20000); })])
+    .finally(function() { clearTimeout(t); });
+}
+function _syncDonnees() {
+  var data = { __modif: _syncNum('sk__modif') };
+  SYNC_KEYS.concat(Object.keys(localStorage).filter(function(k) { return k.indexOf('sk_day_') === 0; }))
+    .forEach(function(k) { var v = localStorage.getItem(k); if (v !== null) data[k] = v; });
+  return data;
+}
+function _syncNoterBase(data, version) {
+  try { localStorage.setItem('sk__envoi', String(version)); } catch(e) {}
+  try { localStorage.setItem('sk__base', JSON.stringify(fusionBase(data))); }
+  catch(e) { localStorage.removeItem('sk__base'); }   /* sans base : la fusion garde tout */
+}
+/* → { data, version } ; null si le compte n'a encore rien ; leve une erreur si la lecture echoue
+   (supabase-js ne leve pas d'exception : l'erreur est dans le resultat) */
+async function _cloudLire(uid) {
+  var r = await _syncDelai(_supa.from('user_data').select('data').eq('user_id', uid).maybeSingle());
+  if (r.error) throw new Error(r.error.message);
+  if (!r.data) return null;
+  var d = _fuObjet(r.data.data) ? r.data.data : {};
+  return { data: d, version: d.__modif === undefined || d.__modif === null ? null : +d.__modif };
+}
+/* Ecrit SEULEMENT si le cloud est toujours a la version attendue → false si un autre appareil est
+   passe entre-temps. version : nombre, null (ligne sans __modif), false (pas encore de ligne). */
+async function _cloudEcrire(uid, data, version) {
+  var t = _supa.from('user_data'), r;
+  if (version === false) {
+    r = await _syncDelai(t.insert({ user_id: uid, data: data }));
+    if (r.error && r.error.code === '23505') return false;
+    if (r.error) throw new Error(r.error.message);
+    return true;
+  }
+  var q = t.update({ data: data }).eq('user_id', uid);
+  q = version === null ? q.is('data->>__modif', null) : q.eq('data->>__modif', String(version));
+  r = await _syncDelai(q.select('user_id'));
+  if (r.error) throw new Error(r.error.message);
+  return !!(r.data && r.data.length);
+}
+
+/* Fusionne ce qui vient du cloud dans le telephone (sans aucune attente : rien ne peut changer
+   entre-temps). Renvoie les cles modifiees sur le telephone. */
+function _syncFusionner(lu) {
+  mcEnregistrer();   /* le texte du cours ouvert doit etre dans la comparaison */
+  var local = _syncDonnees(), envoi = _syncNum('sk__envoi');
+  var base = _fuJson(localStorage.getItem('sk__base'));
+  if (!_fuObjet(base)) base = _syncEnAttente() || !envoi ? (envoi && envoi === lu.version ? fusionBase(lu.data) : {}) : fusionBase(local);
+  var cles = {}, ecrire = {}, aEnvoyer = false;
+  Object.keys(local).concat(Object.keys(lu.data)).forEach(function(k) { if (k.indexOf('sk_') === 0 && k.indexOf('sk__') !== 0) cles[k] = 1; });
+  Object.keys(cles).forEach(function(k) {
+    var l = k in local ? local[k] : null, r = typeof lu.data[k] === 'string' ? lu.data[k] : null;
+    var m = fusionCle(k, l, r, base[k]);
+    if (m !== l) ecrire[k] = m;
+    if (m !== r && k !== 'sk_streak') aEnvoyer = true;
+  });
+  var liste = Object.keys(ecrire), poser = function(v) {
+    liste.forEach(function(k) { localStorage.removeItem(k); });
+    liste.forEach(function(k) { if (v(k) !== null) localStorage.setItem(k, v(k)); });
+  };
+  try { poser(function(k) { return ecrire[k]; }); }
+  catch(e) {
+    /* memoire pleine : tout ou rien (une fusion a moitie ecrite passerait pour des suppressions) */
+    try { poser(function(k) { return k in local ? local[k] : null; }); } catch(e2) {}
+    skMemoirePleine();
+    throw new Error('mémoire du téléphone pleine');
+  }
+  var v = lu.version || 0;
+  try { localStorage.setItem('sk__modif', String(aEnvoyer ? Math.max(Date.now(), v + 1, _syncNum('sk__modif')) : v)); } catch(e) {}
+  _syncNoterBase(lu.data, v);
+  if (liste.length) _syncRafraichir(liste);
+  return liste;
+}
+/* L'app est ouverte : on relit a l'ecran ce qui vient de changer */
+function _syncRafraichir(cles) {
+  if (!_appDemarre) return;
+  var a = function(k) { return cles.indexOf(k) !== -1; };
+  if (a('sk_prof')) {
+    if (!(_fuJson(localStorage.getItem('sk_prof')) || {}).prenom) { location.reload(); return; }   /* reinitialise ailleurs */
+    loadProfile();
+  }
+  if (a('sk_dv')) loadDevoirs();
+  if (a('sk_dv') || a('sk_ctrl')) renderDevoirs();
+  if (a('sk_hist')) { renderHist(); renderFavs(); }
+  if (a('sk_chat') && !_chatBusy && !_cq) {
+    var h = _fuJson(localStorage.getItem('sk_chat')) || [];
+    if (h.length) loadChatLS();
+    else { chatHistory = []; var m = document.getElementById('chat-msgs'); if (m) m.innerHTML = _chatWelcomeHTML; resetShortcuts(); }
+  }
+  if (a('sk_decks')) renderRevDecks();
+  if (a('sk_cours') || a('sk_cahiers')) mcRafraichir();
+  if (a('sk_ctrl')) {
+    vcUpdateHome(); vcCheckNow();
+    if (vcCurId && document.getElementById('vc-modal').classList.contains('open')) vcShowDetail(vcCurId);
+  }
+  updateHomeStats();
+  updateStreak();
+  updateHomeProgression();
+}
+
+/* Une seule synchro a la fois, dans l'ordre */
+var _syncFile = Promise.resolve();
+function _syncEnFile(f) { var p = _syncFile.then(f); _syncFile = p.catch(function() {}); return p; }
+
+function syncToCloud() {
+  clearTimeout(_syncTimer); _syncTimer = null;
+  if (!_syncPret()) return Promise.resolve(false);
+  return _syncEnFile(async function() {
+    try { return await _syncEnvoyer(); }
+    catch(e) { console.warn('syncToCloud échoué:', e.message); return false; }
+  });
+}
+async function _syncEnvoyer() {
+  if (!_syncPret()) return false;
+  var uid = currentUser.id, version = _syncNum('sk__envoi') || undefined;
+  /* 1er essai sans relire le cloud (cas normal : une seule requete). Refuse = un autre appareil a
+     enregistre entre-temps : on relit, on fusionne, et on recommence. */
+  for (var essai = 0; essai < 5; essai++) {
+    var reset = localStorage.getItem('sk__reset');
+    if (!reset && (version === undefined || essai > 0)) {
+      var lu = await _cloudLire(uid);
+      if (!_syncPret(uid)) return false;
+      if (lu) _syncFusionner(lu);
+      version = lu ? lu.version : false;
+    }
+    if (!_syncEnAttente()) return true;
+    mcEnregistrer();
+    var data = _syncDonnees(), ok = true;
+    if (reset) {   /* « Reinitialiser » : le cloud est remplace, surtout pas fusionne */
+      var r = await _syncDelai(_supa.from('user_data').upsert({ user_id: uid, data: data }, { onConflict: 'user_id' }));
+      if (r.error) throw new Error(r.error.message);
+    } else ok = await _cloudEcrire(uid, data, version);
+    if (!_syncPret(uid)) return false;
+    if (ok) {
+      /* une modif faite pendant l'envoi garde sk__modif > sk__envoi : elle partira au prochain envoi */
+      if (reset) localStorage.removeItem('sk__reset');
+      _syncNoterBase(data, data.__modif);
+      return true;
+    }
   }
   return false;
 }
 
-/* Envoi immediat quand on quitte l'app (Android peut la geler avant les 3 s) ou au retour du reseau */
+/* → { ok: le cloud a bien ete lu, recu: des donnees ont change sur le telephone }.
+   ok = false ne veut PAS dire « compte vide » : ne rien proposer qui ecrase le compte. */
+function syncFromCloud() {
+  if (!_syncPret()) return Promise.resolve({ ok: false, recu: false });
+  return _syncEnFile(async function() {
+    var uid = currentUser && currentUser.id, recu = false;
+    try {
+      if (!localStorage.getItem('sk__reset')) {
+        var lu = await _cloudLire(uid);
+        if (!_syncPret(uid)) return { ok: false, recu: false };
+        /* deja a jour (rien de nouveau dans le cloud) : on ne reecrit rien */
+        if (lu && lu.version && lu.version === _syncNum('sk__envoi')) { if (!localStorage.getItem('sk__base')) _syncNoterBase(lu.data, lu.version); }
+        else if (lu) recu = _syncFusionner(lu).length > 0;
+      } else if (!(await _syncEnvoyer())) return { ok: false, recu: false };
+    } catch(e) {
+      console.warn('syncFromCloud échoué:', e.message);
+      return { ok: false, recu: false };
+    }
+    if (_syncEnAttente()) { try { await _syncEnvoyer(); } catch(e) { console.warn('syncToCloud échoué:', e.message); } }
+    return { ok: true, recu: recu };
+  });
+}
+
+/* Retour dans l'app (ou du reseau) : un autre appareil a-t-il enregistre quelque chose ?
+   On ne lit d'abord que le numero de version (quelques octets). */
+var _syncVuLe = 0;
+async function _syncAuRetour() {
+  if (!_syncPret() || !_appDemarre) return;
+  if (_syncEnAttente()) await syncToCloud();
+  if (Date.now() - _syncVuLe < 5000 || !_syncPret()) return;
+  _syncVuLe = Date.now();
+  try {
+    var r = await _syncDelai(_supa.from('user_data').select('version:data->>__modif').eq('user_id', currentUser.id).maybeSingle());
+    if (!r.error && r.data && (+r.data.version || 0) !== _syncNum('sk__envoi')) await syncFromCloud();
+  } catch(e) {}
+}
+/* Envoi immediat quand on quitte l'app (Android peut la geler avant les 3 s) */
 document.addEventListener('visibilitychange', function() {
-  if (currentUser && _syncEnAttente()) syncToCloud();
+  if (!document.hidden) _syncAuRetour();
+  else if (_syncEnAttente()) syncToCloud();
 });
-window.addEventListener('online', function() {
-  if (currentUser && _syncEnAttente()) syncToCloud();
-});
+window.addEventListener('online', _syncAuRetour);
 
 /* « Réinitialiser toutes mes données » : efface le telephone ET le cloud
    (avant : seul le telephone etait vide, et le cloud remettait tout a la connexion suivante) */
 async function resetDonnees() {
   if (!confirm('Effacer TOUTES tes données ScolarIA (devoirs, cours, flashcards, historique, contrôles…) sur ce téléphone et dans ton compte ? C\'est définitif.')) return;
-  Object.keys(localStorage).forEach(function(k) {
-    if (k.indexOf('sk_') === 0 && k !== 'sk_theme') localStorage.removeItem(k);
-  });
-  try { localStorage.setItem('sk__modif', String(Date.now() + 1)); } catch(e) {}
+  _mc.cours = null;   /* un cours ouvert ne doit pas se reenregistrer */
+  var modif = Math.max(Date.now(), _syncNum('sk__modif'), _syncNum('sk__envoi')) + 1;
+  _clesEleve().forEach(function(k) { if (k !== 'sk__proprio') localStorage.removeItem(k); });
+  try { localStorage.setItem('sk__modif', String(modif)); localStorage.setItem('sk__reset', '1'); } catch(e) {}
   if (currentUser) await syncToCloud();
   try { if ('caches' in window) await caches.delete('scolaria-data'); } catch(e) {}
   location.reload();
@@ -186,6 +355,7 @@ async function submitFbAuth() {
     if (el) { el.textContent = 'Compte créé ! Vérifie ton email pour confirmer.'; el.style.color = 'var(--success)'; el.style.display = 'block'; }
     _fbSetLoading(false);
   } else {
+    window._fbConnexion = true;   /* connexion par le formulaire (et non session retrouvee) */
     var res = await _supa.auth.signInWithPassword({ email: email, password: pass });
     if (res.error) { _fbSetLoading(false); _fbShowErr(res.error); return; }
     /* onAuthStateChange va prendre le relais */
@@ -210,9 +380,11 @@ async function logout(opts) {
       if (reg && reg.periodicSync) await reg.periodicSync.unregister('ctrl-reminders');
     }
   } catch(e) {}
-  var theme = localStorage.getItem('sk_theme');
+  /* gardes : le theme, et les modifs non envoyees d'un AUTRE eleve qui partage ce telephone */
+  var garde = {};
+  Object.keys(localStorage).forEach(function(k) { if (k === 'sk_theme' || k.indexOf('sk__isole_') === 0) garde[k] = localStorage.getItem(k); });
   localStorage.clear();
-  if (theme) localStorage.setItem('sk_theme', theme);
+  Object.keys(garde).forEach(function(k) { localStorage.setItem(k, garde[k]); });
   if (supprime) { try { sessionStorage.setItem('scolaria_msg', 'Ton compte et toutes tes données ont été supprimés.'); } catch(e) {} }
   window.location.reload();
 }
@@ -449,9 +621,7 @@ function obFinish() {
   userProfile.classe   = _obAnswers.classe;
   userProfile.avatar   = _obAnswers.avatar;
   userProfile.objectif = _obAnswers.objectif;
-  try {
-    localStorage.setItem('sk_prof', JSON.stringify(userProfile));
-  } catch(e) {}
+  skEcrire('sk_prof', JSON.stringify(userProfile));
   scheduleSync();
   var el = document.getElementById('onboarding');
   if (el) el.style.display = 'none';
@@ -460,25 +630,41 @@ function obFinish() {
 
 /* ── Écoute des changements de session ── */
 function _demarrerSession(user) {
+  if (_verifierProprio(user) && _appDemarre) { location.reload(); return; }
   _updateDrawerUser(user);
   /* Jamais plus de 8 s d'attente du cloud (sans reseau, Supabase peut essayer longtemps de
      renouveler la session : l'app restait bloquee sur le logo). Hors ligne : pas d'attente du tout. */
-  var sync = navigator.onLine === false ? Promise.resolve(false)
-    : Promise.race([syncFromCloud(), new Promise(function(r) { setTimeout(function() { r(false); }, 8000); })]);
-  sync.then(function(recu) {
-    if (_appDemarre) {
-      /* app deja ouverte (hors connexion) : on rafraichit seulement si le cloud a apporte du nouveau */
-      if (recu) { initApp(); toast('Tes données ont été mises à jour depuis ton compte'); }
-      return;
-    }
-    var overlay = document.getElementById('fb-login');
-    if (overlay) overlay.style.display = 'none';
-    var prof = null;
-    try { prof = JSON.parse(localStorage.getItem('sk_prof') || 'null'); } catch(e) {}
-    if (!prof || !prof.prenom) startOnboarding();
-    else initApp();
-    _appDemarre = true;
+  if (navigator.onLine === false) { _ouvrirApp('echec'); return; }
+  var tard = setTimeout(function() { _ouvrirApp('lent'); }, 8000);
+  syncFromCloud().then(function(r) {
+    clearTimeout(tard);
+    /* app deja ouverte (hors connexion ou reseau lent) : la fusion a deja rafraichi l'ecran */
+    if (_appDemarre) { if (r.recu) toast('Tes données ont été mises à jour depuis ton compte'); }
+    else _ouvrirApp(r.ok ? 'ok' : 'echec');
   });
+}
+/* etat : 'ok' (cloud lu), 'lent' ou 'echec'. Sans profil sur le telephone, l'accueil des nouveaux
+   eleves n'est propose QUE si le cloud a vraiment ete lu : sinon le compte existe peut-etre. */
+function _ouvrirApp(etat) {
+  if (_appDemarre) return;
+  var prof = _fuJson(localStorage.getItem('sk_prof'));
+  var connu = !!(prof && prof.prenom);
+  if (!connu && etat !== 'ok') { _ecranCloudAbsent(etat); return; }
+  var overlay = document.getElementById('fb-login');
+  if (overlay) overlay.style.display = 'none';
+  if (connu) initApp(); else startOnboarding();
+  _appDemarre = true;
+}
+function _ecranCloudAbsent(etat) {
+  var st = document.getElementById('fb-login-status'), forms = document.getElementById('fb-auth-forms');
+  if (forms) forms.style.display = 'none';
+  if (!st) return;
+  st.className = 'fb-cloud-absent';
+  st.style.display = 'flex';
+  st.innerHTML = '<b>' + (etat === 'lent' ? 'Ton compte met du temps à répondre…' : 'Impossible de charger tes données') + '</b>' +
+    '<span>' + (etat === 'lent' ? 'L\'app s\'ouvrira toute seule dès qu\'elles arrivent.' : 'Elles ne sont pas effacées. Vérifie ta connexion internet, puis réessaie.') + '</span>' +
+    '<button type="button" class="fb-submit" onclick="location.reload()">Réessayer</button>';
+  window.addEventListener('online', function() { if (!_appDemarre) location.reload(); }, { once: true });
 }
 if (_supa) _supa.auth.onAuthStateChange(function(event, session) {
   if (session && session.user) {

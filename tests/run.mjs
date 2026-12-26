@@ -766,6 +766,24 @@ async function testsNavigateur(nav, base) {
       } finally { await fin(); }
     });
 
+    await test('Même paquet de flashcards révisé sur deux appareils : les réponses des deux sont gardées', async () => {
+      const cartes = [{ q: 'q0', a: 'r0' }, { q: 'q1', a: 'r1' }, { q: 'q2', a: 'r2' }];
+      const { serveur, a, b, fin } = await ouvrirDeux({ ...plein(), sk_decks: JSON.stringify([{ id: 7, name: 'Ancien', cards: cartes, date: '3 oct.', count: 3 }]) });
+      try {
+        /* téléphone : cartes 0 et 1 sues ; tablette, un peu après : carte 1 ratée, carte 2 sue */
+        await a.ev('launchRevDeck(7); revAnswer(true); revAnswer(true); syncToCloud()'); await pause(20);
+        await b.ev('launchRevDeck(7); revIdx = 1; revAnswer(false); revAnswer(true); syncToCloud()');
+        const n = t => JSON.parse(t)[0].cards.map(c => c.n);
+        egal(n(serveur.cloud.sk_decks), [1, 0, 1], 'cloud (la réponse la plus récente gagne)');
+        await visible(a);
+        egal(n(await a.ev('localStorage.getItem("sk_decks")')), [1, 0, 1], 'téléphone');
+        const envois = a.envois.length + b.envois.length;
+        await visible(b); await visible(a);
+        egal(a.envois.length + b.envois.length, envois, 'les appareils se renvoient les données en boucle');
+        a.sansErreur(); b.sansErreur();
+      } finally { await fin(); }
+    });
+
     await test('Même cours modifié sur deux appareils : les deux textes sont gardés', async () => {
       const { serveur, a, b, fin } = await ouvrirDeux(plein());
       try {
@@ -1208,6 +1226,77 @@ async function testsNavigateur(nav, base) {
     egal(await o.ev('localStorage.getItem("sk_fiche_count")'), '1', 'compteur');
     await o.ev('document.getElementById("gen-fav-btn").click(); for (var i = 0; i < 30; i++) addToHist("resume", "R" + i, "Résumé", "x"); addToHist("fiche", "Volcans", "Fiche", "nouvelle version")');
     egal(await o.ev('[loadHist().filter(function(h) { return h.fav; }).map(function(h) { return h.topic; }), loadHist().length]'), [['Volcans'], 26]);
+    o.sansErreur();
+  });
+
+  await test('Révision espacée : calcul des dates', async () => {
+    const suiv = (carte, ok, auj) => o.ev('rsSuivant(' + JSON.stringify(carte) + ', ' + ok + ', "' + auj + '")');
+    /* toujours « Je savais », le jour prévu : 3, 7, 14, 30, 60 puis 60 jours */
+    egal(await o.ev('(function() { var c = {}, j = "2026-12-26", r = []; for (var i = 0; i < 6; i++) { c = rsSuivant(c, true, j); j = c.due; r.push(j); } return r; })()'),
+      ['2026-12-29', '2027-01-05', '2027-01-19', '2027-02-18', '2027-04-19', '2027-06-18'], 'suite de « Je savais »');
+    egal(await suiv({}, false, '2026-12-31'), { n: 0, due: '2027-01-01' }, 'jamais vue, « À revoir » → demain');
+    egal(await suiv({ n: 4, due: '2026-12-20' }, false, '2026-12-26'), { n: 0, due: '2026-12-27' }, '« À revoir » repart de zéro');
+    egal(await suiv({ n: 0, due: '2026-12-27' }, true, '2026-12-27'), { n: 1, due: '2026-12-30' }, 'ratée puis sue');
+    egal(await suiv({ n: 2, due: '2026-12-01' }, true, '2026-12-26'), { n: 3, due: '2027-01-09' }, 'en retard : compté depuis aujourd\'hui');
+    egal(await suiv({ n: 1, due: '2026-12-29' }, true, '2026-12-26'), { n: 1, due: '2026-12-29' }, 'sue en avance : date inchangée');
+    egal(await suiv({ n: 1, due: '2026-12-29' }, false, '2026-12-26'), { n: 0, due: '2026-12-27' }, 'ratée en avance → demain');
+    egal(await suiv({ n: 0, due: '2028-02-28' }, false, '2028-02-28'), { n: 0, due: '2028-02-29' }, 'année bissextile');
+    egal(await suiv({ n: 0, due: '2027-03-27' }, true, '2027-03-27'), { n: 1, due: '2027-03-30' }, 'changement d\'heure');
+    egal(await suiv({ n: 'x', due: 'abc' }, true, '2026-12-26'), { n: 1, due: '2026-12-29' }, 'données abîmées');
+    egal(await o.ev('[rsArrivee({ due: "2026-12-26" }, "2026-12-26"), rsArrivee({ due: "2026-12-27" }, "2026-12-26"), rsArrivee({ due: "2031-01-01" }, "2026-12-26"), rsArrivee({}, "2026-12-26")]'),
+      [true, false, true, false], 'à revoir : aujourd\'hui, demain, téléphone mal réglé, jamais vue');
+  });
+
+  await test('Révision espacée : ancien paquet intact, réponses datées, séance du jour', async () => {
+    await videRev();
+    const C = n => Array.from({ length: n }, (_, i) => ({ q: 'q' + i, a: 'r' + i }));
+    await o.ev('localStorage.setItem("sk_decks", ' + JSON.stringify(JSON.stringify([
+      { id: 11, name: 'Ancien', cards: C(3), date: '3 oct.', count: 3 }, { id: 12, name: 'Autre', cards: C(2), date: '3 oct.', count: 2 }])) + ')');
+    await allerRev();
+    egal(await o.ev('[document.getElementById("rs-jour").innerHTML, rsDues().length]'), ['', 0], 'ancien paquet jamais revu : rien d\'imposé');
+    const rep = ok => o.ev('revFlip(); document.querySelectorAll("#rev-act-row button")[' + (ok ? 0 : 1) + '].click()');
+    await o.ev('document.querySelector(".rev-deck-card").click()');
+    egal(await o.ev('[].map.call(document.querySelectorAll("#rev-act-row small"), function(e) { return e.textContent; })'), ['dans 3 jours', 'demain'], 'dates sous les boutons');
+    await rep(true); await rep(false);
+    const etat = () => o.ev('loadDecks()[0].cards.map(function(c) { return c.due ? [c.n, vcDiff(c.due)] : null; })');
+    egal(await etat(), [[1, 3], [0, 1], null], 'après deux réponses');
+    await o.ev('showRevStep(1)');
+    egal(await o.ev('rsDues().map(function(c) { return c.q; })'), ['q2'], 'paquet quitté en route : la carte pas vue reste à faire');
+    /* deux jours plus tard */
+    await o.ev('var l = loadDecks(); l[0].cards[0].due = rsPlus(rsAuj(), -1); l[0].cards[1].due = rsAuj(); saveDecks(l); goSec("s-home"); goSec("s-revisions")');
+    vrai(/3 cartes/.test(await o.ev('document.getElementById("rs-jour").textContent')), 'encadré du jour');
+    vrai(/3 à revoir/.test(await o.ev('document.querySelector(".rev-deck-card").textContent')), 'nombre sur le paquet');
+    egal(await o.ev('updateHomeStats(); document.getElementById("gen-flash-sub").textContent'), '3 cartes à revoir aujourd\'hui', 'accueil');
+    await o.capture('revision-du-jour');
+    await o.ev('document.querySelector(".rs-jour-btn").click()');
+    egal(await o.ev('revSession.map(function(c) { return c.q; })'), ['q0', 'q1', 'q2'], 'la plus en retard d\'abord');
+    await o.ev('revFlip()'); await o.capture('revision-carte');
+    await rep(true); await rep(true); await rep(true);
+    egal(await etat(), [[2, 7], [1, 3], [1, 3]], 'après la séance');
+    await o.capture('revision-fin');
+    await o.ev('[].find.call(document.querySelectorAll("#rev-s4 button"), function(b) { return b.textContent === "Recommencer"; }).click()');
+    await rep(true); await rep(true); await rep(true);
+    egal(await etat(), [[2, 7], [1, 3], [1, 3]], 'refaire le même jour ne repousse pas les dates');
+    await o.ev('showRevStep(1)');
+    vrai(/Rien à revoir/.test(await o.ev('document.getElementById("rs-jour").textContent')), 'rien à revoir');
+    egal(await o.ev('JSON.stringify(loadDecks()[1])'), JSON.stringify({ id: 12, name: 'Autre', cards: C(2), date: '3 oct.', count: 2 }), 'l\'autre paquet n\'a pas bougé');
+    o.sansErreur();
+  });
+
+  await test('Révision espacée : paquet généré daté, 20 cartes par séance, paquet supprimé pendant la séance', async () => {
+    await allerRev(); await videRev();
+    o.ia.push(iaTexte(CARTES(2)));
+    await o.ev('revPickType("flashcards"); document.getElementById("rev-topic").value = "Thalès"; revStart()');
+    await o.ev('revAnswer(true)');
+    egal(await o.ev('vcDiff(loadDecks()[0].cards[0].due)'), 3, 'paquet tout juste généré');
+    await o.ev('localStorage.setItem("sk_decks", "[]"); revAnswer(true)');
+    egal(await paquets(), [], 'un paquet supprimé ne revient pas');
+    await o.ev('var c = []; for (var i = 0; i < 25; i++) c.push({ q: "q" + i, a: "a", n: 0, due: rsAuj() }); saveRevDeck("Gros", c); rsLancer()');
+    egal(await o.ev('revSession.length'), 20);
+    await o.ev('for (var i = 0; i < 20; i++) revAnswer(true)');
+    await o.ev('[].find.call(document.querySelectorAll("#rev-s4 button"), function(b) { return /encore 5 cartes/.test(b.textContent); }).click()');
+    egal(await o.ev('revSession.length'), 5, 'suite');
+    await o.ev('showRevStep(1)'); await videRev();
     o.sansErreur();
   });
 

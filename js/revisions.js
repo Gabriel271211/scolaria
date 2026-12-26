@@ -1,6 +1,6 @@
 /* ScolarIA — js/revisions.js
    Révisions : type et durée, génération IA (fiche, flashcards, quiz…), plein écran,
-   paquets de flashcards.
+   paquets de flashcards, révision espacée (rs*).
    Chargé par scolaria-home-v2.html, dans l'ordre des <script> (une ligne exécutée au chargement
    ne peut utiliser que les fonctions des fichiers chargés AVANT celui-ci). */
 
@@ -247,7 +247,7 @@ async function revStart() {
       }
       nom = saveRevDeck(nom, cards);
       revVersHist('flashcards', nom, 'Flashcards', reply, attend);
-      if (attend) revStartSession(cards); else revPretAilleurs('Flashcards', nom);
+      if (attend) revStartSession(cards, (loadDecks().find(function(d) { return d.name === nom; }) || {}).id); else revPretAilleurs('Flashcards', nom);
     } else {
       var label = typeLabels[type] || 'Résultat';
       if (type === 'fiche') compterFiche();
@@ -381,9 +381,100 @@ function parseFlashCards(md, limit) {
   return cards;
 }
 
-function revStartSession(cards) {
+/* ══ RÉVISION ESPACÉE ══
+   Chaque carte d'un paquet peut porter, en plus de { q, a } :
+     n   = nombre de « Je savais » d'affilee (0 apres un « À revoir »)
+     due = jour ou la revoir (AAAA-MM-JJ, date locale)
+     vu  = heure de la derniere reponse (sert a la fusion entre appareils)
+   Une carte sans « due » n'a jamais ete revisee : c'est le cas de tous les anciens paquets. */
+var RS_PALIERS = [1, 3, 7, 14, 30, 60];   /* jours d'attente selon n */
+var RS_SEANCE_MAX = 20;                   /* cartes par seance « à revoir aujourd'hui » */
+
+function rsAuj() { return vcYmd(new Date()); }
+function rsPlus(ymd, jours) { return vcYmd(vcAddDays(vcDate(ymd), jours)); }
+function rsDateOk(d) { return /^\d{4}-\d\d-\d\d$/.test(d || ''); }
+/* Date a revoir passee ou du jour. Une date a plus de 60 jours vient d'un telephone mal regle : a revoir aussi. */
+function rsArrivee(carte, auj) {
+  return rsDateOk(carte.due) && (carte.due <= auj || carte.due > rsPlus(auj, RS_PALIERS[RS_PALIERS.length - 1]));
+}
+/* Nouvel etat { n, due } d'une carte apres une reponse.
+   « À revoir » → demain. « Je savais » → palier suivant, sauf si la carte n'etait pas encore a revoir :
+   refaire dix fois le paquet le meme soir ne doit pas l'envoyer dans deux mois. */
+function rsSuivant(carte, ok, auj) {
+  if (!ok) return { n: 0, due: rsPlus(auj, RS_PALIERS[0]) };
+  var n = Math.max(0, Math.floor(+carte.n || 0));
+  if (rsDateOk(carte.due) && !rsArrivee(carte, auj)) return { n: n, due: carte.due };
+  n = Math.min(n + 1, RS_PALIERS.length - 1);
+  return { n: n, due: rsPlus(auj, RS_PALIERS[n]) };
+}
+/* Cartes d'un paquet a revoir aujourd'hui. Paquet jamais commence → aucune ; paquet commence
+   puis quitte → les cartes pas encore vues comptent aussi. */
+function rsDuesPaquet(d, auj) {
+  var cartes = Array.isArray(d.cards) ? d.cards : [];
+  if (!cartes.some(function(c) { return c && rsDateOk(c.due); })) return [];
+  var res = [];
+  cartes.forEach(function(c, i) {
+    if (c && (!rsDateOk(c.due) || rsArrivee(c, auj))) res.push({ q: c.q, a: c.a, due: c.due, d: d.id, i: i, p: d.name });
+  });
+  return res;
+}
+/* Toutes les cartes a revoir aujourd'hui : les plus en retard d'abord, les jamais vues a la fin */
+function rsDues() {
+  var auj = rsAuj(), res = [];
+  loadDecks().forEach(function(d) { res = res.concat(rsDuesPaquet(d, auj)); });
+  var cle = function(c) { return rsDateOk(c.due) ? c.due : '9999'; };
+  return res.sort(function(x, y) { return cle(x) < cle(y) ? -1 : cle(x) > cle(y) ? 1 : 0; });
+}
+/* Prochaine date prevue apres aujourd'hui ('' si aucune) */
+function rsProchaine() {
+  var auj = rsAuj(), min = '';
+  loadDecks().forEach(function(d) {
+    (Array.isArray(d.cards) ? d.cards : []).forEach(function(c) {
+      if (c && rsDateOk(c.due) && !rsArrivee(c, auj) && (!min || c.due < min)) min = c.due;
+    });
+  });
+  return min;
+}
+function rsQuand(due) { var j = vcDiff(due); return j <= 0 ? 'aujourd\'hui' : j === 1 ? 'demain' : 'dans ' + j + ' jours'; }
+/* Carte enregistree d'une carte de la seance ; null si le paquet a ete supprime entre-temps */
+function rsCarte(decks, s) {
+  var d = decks.find(function(x) { return x.id === s.d; }), c = d && Array.isArray(d.cards) ? d.cards[s.i] : null;
+  return c && c.q === s.q ? c : null;
+}
+function rsNoter(s, ok) {
+  var decks = loadDecks(), c = rsCarte(decks, s);
+  if (!c) return;
+  Object.assign(c, rsSuivant(c, ok, rsAuj()), { vu: Date.now() });
+  saveDecks(decks);
+}
+function rsLancer() {
+  var l = rsDues();
+  if (!l.length) { renderRevDecks(); return; }   /* deja faites sur un autre appareil */
+  revStartSession(l.slice(0, RS_SEANCE_MAX));
+}
+function rsNb(n) { return n + ' carte' + (n > 1 ? 's' : ''); }
+/* Encadre en haut de Révisions */
+function rsRenderJour() {
+  var el = document.getElementById('rs-jour');
+  if (!el) return;
+  var n = rsDues().length, suite = n ? '' : rsProchaine();
+  el.innerHTML = n
+    ? '<div class="rs-jour"><div class="rs-jour-info"><div class="rs-jour-t">À revoir aujourd\'hui</div>' +
+        '<div class="rs-jour-s">' + rsNb(n) + (n > RS_SEANCE_MAX ? ', par séances de ' + RS_SEANCE_MAX : '') + '</div></div>' +
+        '<button class="rs-jour-btn" onclick="rsLancer()">Réviser</button></div>'
+    : suite ? '<div class="rs-jour rs-fini">Rien à revoir aujourd\'hui. Prochaines cartes ' + rsQuand(suite) + '.</div>' : '';
+}
+/* App laissee ouverte la veille : les cartes du jour apparaissent au retour */
+document.addEventListener('visibilitychange', function() {
+  if (!document.hidden && _appDemarre) { renderRevDecks(); updateHomeStats(); }
+});
+
+/* idPaquet : paquet d'ou viennent les cartes (absent si elles savent deja d'ou elles viennent) */
+function revStartSession(cards, idPaquet) {
   _revGen++;   /* une generation encore en cours ne remplacera pas cette seance */
-  revSession = cards;
+  revSession = cards.map(function(c, i) {
+    return idPaquet === undefined ? c : { q: c.q, a: c.a, d: idPaquet, i: i };
+  });
   revIdx = 0;
   revScore = { ok: 0, retry: 0 };
   showRevStep(4);
@@ -396,6 +487,9 @@ function revRenderCard() {
   var card = revSession[revIdx];
   var total = revSession.length;
   var pct = Math.round((revIdx / total) * 100);
+  /* « demain », « dans 3 jours » sous chaque bouton */
+  var enr = rsCarte(loadDecks(), card);
+  var quand = function(ok) { return enr ? '<small>' + rsQuand(rsSuivant(enr, ok, rsAuj()).due) + '</small>' : ''; };
   s4.innerHTML =
     '<div class="rev-sess-hdr">' +
       '<button class="rev-sess-close" onclick="showRevStep(1)">&#x2715;</button>' +
@@ -404,6 +498,7 @@ function revRenderCard() {
     '<div class="rev-prog-bar"><div class="rev-prog-fill" style="width:' + pct + '%"></div></div>' +
     '<div class="rev-card" id="rev-cur-card" onclick="revFlip()">' +
       '<div class="rev-card-front">' +
+        (card.p ? '<div class="rs-paquet">' + esc(card.p) + '</div>' : '') +
         '<div class="rev-card-q">' + esc(card.q || '') + '</div>' +
         '<div class="rev-card-hint">Appuie pour voir la réponse</div>' +
       '</div>' +
@@ -414,8 +509,8 @@ function revRenderCard() {
     '</div>' +
     '<button class="rev-see-btn" id="rev-see-btn" onclick="revFlip()">Voir la réponse</button>' +
     '<div class="rev-act-row" id="rev-act-row" style="display:none">' +
-      '<button style="flex:1;background:#dcfce7;color:#16a34a;border:none;border-radius:12px;padding:14px;font-size:14px;font-weight:800;cursor:pointer" onclick="revAnswer(true)">&#10003; Je savais</button>' +
-      '<button style="flex:1;background:#fee2e2;color:#dc2626;border:none;border-radius:12px;padding:14px;font-size:14px;font-weight:800;cursor:pointer" onclick="revAnswer(false)">&#8635; À revoir</button>' +
+      '<button style="flex:1;background:#dcfce7;color:#16a34a;border:none;border-radius:12px;padding:14px;font-size:14px;font-weight:800;cursor:pointer" onclick="revAnswer(true)"><span>&#10003; Je savais</span>' + quand(true) + '</button>' +
+      '<button style="flex:1;background:#fee2e2;color:#dc2626;border:none;border-radius:12px;padding:14px;font-size:14px;font-weight:800;cursor:pointer" onclick="revAnswer(false)"><span>&#8635; À revoir</span>' + quand(false) + '</button>' +
     '</div>';
 }
 
@@ -429,6 +524,7 @@ function revFlip() {
 }
 
 function revAnswer(ok) {
+  rsNoter(revSession[revIdx], ok);
   /* Tracking stats pour la progression */
   try {
     var fStats = JSON.parse(localStorage.getItem('sk_flash_stats') || '{"ok":0,"total":0}');
@@ -455,6 +551,8 @@ function revShowResult() {
   var pct = Math.round((revScore.ok / total) * 100);
   var titre = pct >= 80 ? 'Excellent !' : pct >= 50 ? 'Bien joué !' : 'Continue !';
   var scoreClr = pct >= 80 ? '#16a34a' : pct >= 50 ? '#4f46e5' : '#f59e0b';
+  var reste = revSession[0].p ? rsDues().length : 0;   /* seance du jour : il peut en rester */
+  var suite = rsProchaine();
   s4.innerHTML =
     '<div class="rev-result">' +
       '<div style="width:72px;height:72px;border-radius:50%;background:' + scoreClr + '22;border:3px solid ' + scoreClr + ';display:flex;align-items:center;justify-content:center;margin:0 auto 16px;font-size:22px;font-weight:900;color:' + scoreClr + '">' + pct + '%</div>' +
@@ -464,6 +562,8 @@ function revShowResult() {
         '<div class="rev-pill" style="background:#dcfce7;color:#16a34a">&#10003; ' + revScore.ok + ' connues</div>' +
         '<div class="rev-pill" style="background:#fee2e2;color:#dc2626">&#8635; ' + revScore.retry + ' à revoir</div>' +
       '</div>' +
+      (suite ? '<div class="rs-suite">Prochaines cartes à revoir ' + rsQuand(suite) + '.</div>' : '') +
+      (reste ? '<button class="rev-see-btn" onclick="rsLancer()">Continuer (encore ' + rsNb(reste) + ')</button>' : '') +
       '<button style="width:100%;background:var(--accent);color:#fff;border:none;border-radius:14px;padding:16px;font-size:15px;font-weight:800;cursor:pointer;margin-bottom:12px" onclick="revStartSession(revSession)">Recommencer</button>' +
       '<button style="width:100%;background:var(--card);color:var(--tx);border:1.5px solid var(--bord);border-radius:14px;padding:14px;font-size:14px;font-weight:700;cursor:pointer" onclick="showRevStep(1)">Retour accueil</button>' +
     '</div>';
@@ -495,7 +595,7 @@ function launchRevDeck(id) {
   try {
     var decks = JSON.parse(localStorage.getItem('sk_decks') || '[]');
     for (var i = 0; i < decks.length; i++) {
-      if (decks[i].id === id && decks[i].cards) { revStartSession(decks[i].cards); return; }
+      if (decks[i].id === id && decks[i].cards) { revStartSession(decks[i].cards, id); return; }
     }
   } catch(e) {}
 }
@@ -504,7 +604,9 @@ function revDecksTous() { _revDecksTous = !_revDecksTous; renderRevDecks(); }
 function renderRevDecks() {
   var el = document.getElementById('rev-decks-s1');
   if (!el) return;
+  rsRenderJour();
   try {
+    var auj = rsAuj();
     var decks = JSON.parse(localStorage.getItem('sk_decks') || '[]');
     if (!decks.length) {
       el.innerHTML = '<div class="rev-deck-empty">Génère des flashcards pour créer ton premier paquet !</div>';
@@ -512,11 +614,12 @@ function renderRevDecks() {
     }
     var ico = '<svg viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" rx="2"/><rect x="2" y="4" width="16" height="12" rx="2"/></svg>';
     el.innerHTML = (_revDecksTous ? decks : decks.slice(0, REV_DECKS_VUS)).map(function(d) {
+      var dues = rsDuesPaquet(d, auj).length;
       return '<div class="rev-deck-card" style="cursor:pointer" onclick="launchRevDeck(' + d.id + ')">' +
         '<div class="rev-deck-icon">' + ico + '</div>' +
         '<div class="rev-deck-info">' +
           '<div class="rev-deck-name">' + esc(d.name) + '</div>' +
-          '<div class="rev-deck-meta">' + (+d.count || 0) + ' carte' + (d.count > 1 ? 's' : '') + ' &middot; ' + esc(d.date || '') + '</div>' +
+          '<div class="rev-deck-meta">' + (+d.count || 0) + ' carte' + (d.count > 1 ? 's' : '') + ' &middot; ' + esc(d.date || '') + (dues ? ' &middot; <b class="rs-dues">' + dues + ' à revoir</b>' : '') + '</div>' +
         '</div>' +
         '<button onclick="event.stopPropagation();deleteRevDeck(' + d.id + ')" style="background:none;border:none;cursor:pointer;padding:6px;opacity:.4;display:flex;align-items:center;-webkit-tap-highlight-color:transparent">' +
           '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--mu)" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>' +

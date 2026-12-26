@@ -57,7 +57,8 @@ function updateHomeStats() {
   }
   var genFlashSub = document.getElementById('gen-flash-sub');
   if (genFlashSub) {
-    genFlashSub.textContent = cards > 0 ? cards + ' carte' + (cards > 1 ? 's' : '') + ' enregistrée' + (cards > 1 ? 's' : '') : 'Aucune flashcard';
+    var dues = rsDues().length;
+    genFlashSub.textContent = dues > 0 ? rsNb(dues) + ' à revoir aujourd\'hui' : cards > 0 ? cards + ' carte' + (cards > 1 ? 's' : '') + ' enregistrée' + (cards > 1 ? 's' : '') : 'Aucune flashcard';
   }
   var genDvSub = document.getElementById('gen-dv-sub');
   if (genDvSub) {

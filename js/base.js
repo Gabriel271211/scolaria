@@ -41,6 +41,7 @@ function goSec(id, btn) {
   document.getElementById(id).classList.add('active');
   if (btn) btn.classList.add('active');
   if (id === 's-home') updateHomeStats();
+  if (id === 's-revisions') renderRevDecks();   /* cartes a revoir aujourd'hui */
 }
 
 function toggleDrawer() {

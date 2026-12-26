@@ -231,8 +231,19 @@ function _cleanMath(t) {
   if (!t) return t;
   return t.split(/(```[\s\S]*?(?:```|$))/).map(function(p, i) { return i % 2 ? p : _cleanFormules(p); }).join('');
 }
+/* Vecteur en colonne ou matrice -> (x ; y), sur une seule ligne. Pas encore de \end (reponse en
+   train de s'afficher) : on prend ce qui est deja arrive, pour ne jamais montrer le code. */
+function _mathColonnes(t) {
+  return t.replace(/\\begin\{([pb]|small)matrix\*?\}([\s\S]*?)(\\end\{(?:[pb]|small)matrix\*?\}|$)/g, function(m, type, c, fin) {
+    c = c.replace(/\\\\(?:\[[^\]\n]*\])?/g, ' ; ').replace(/&/g, ' ').replace(/\s+/g, ' ').replace(/ ;(?: ;)+/g, ' ;').replace(/^[ ;]+|[ ;]+$/g, '');
+    return type === 'b' ? '[' + c + (fin ? ']' : '') : '(' + c + (fin ? ')' : '');
+  });
+}
 function _cleanFormules(t) {
-  t = t
+  t = _mathColonnes(t)
+    .replace(/\\(vec|overrightarrow)\s+([A-Za-z])(?![A-Za-z])/g, '\\$1{$2}')   /* \vec u, sans accolades */
+    .replace(/\\\|(\s*\\(?:vec|overrightarrow)[^|\n]*?)\\\|/g, '‖$1‖')
+    .replace(/\\[lr]?Vert(?![A-Za-z])\s*/g, '‖')
     .replace(/\\begin\{[a-z]+\*?\}([\s\S]*?)\\end\{[a-z]+\*?\}/g, function(m, c) { return c.replace(/\\\\/g, ' ; ').replace(/&/g, ' '); })
     .replace(/\\[()\[\]]/g, '')
     .replace(/\$\$([^$]+)\$\$/g, '$1')

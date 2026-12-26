@@ -120,7 +120,7 @@ async function chatPhoto(e) {
       if (conv !== _chatConv) return;
       thinking.classList.remove('thinking');
       thinking.style.maxWidth = '100%';
-      thinking.innerHTML = mdToHtml(reply);
+      thinking.innerHTML = chatMd(reply);
       chatHistory.push({ role: 'user', content: '[Photo envoyée] ' + prompt });
       chatHistory.push({ role: 'assistant', content: reply });
       if (chatHistory.length > 24) chatHistory = chatHistory.slice(-24);
@@ -159,7 +159,12 @@ function resetShortcuts() {
   if (tg) tg.style.display = 'none';
 }
 
-function mdToHtml(text) {
+/* Message de l'IA dans le chat. _cleanMath ici aussi : les conversations enregistrees avant
+   que les formules soient nettoyees contiennent encore du LaTeX. */
+function chatMd(text) { return mdToHtml(_cleanMath(String(text || '')), true); }
+
+/* indices : u_x et u_(n+1) affiches avec un vrai indice (chat seulement) */
+function mdToHtml(text, indices) {
   var lines = text.split('\n');
   var out = '';
   var inUl = false, inOl = false, inTable = false, tableFirst = true;
@@ -169,6 +174,7 @@ function mdToHtml(text) {
     /* le code est mis de cote : ses * et ses _ ne sont pas de la mise en forme */
     var codes = [];
     s = s.replace(/`([^`]+)`/g, function(m, c) { codes.push(c); return '\uE000' + (codes.length - 1) + '\uE001'; });
+    if (indices) s = s.replace(/(^|[^A-Za-z0-9_])(\d*[A-Za-z]\u20D7?)_(?:([A-Za-z])|\(([^()<>&;]{1,12})\))(?![A-Za-z0-9_])/g, '$1$2<sub>$3$4</sub>');
     s = s.replace(/\*\*\*(.+?)\*\*\*/g,'<strong><em>$1</em></strong>');
     s = s.replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>');
     /* italique seulement autour d'un mot : 2*3*4 et a * b * c sont des multiplications */
@@ -718,7 +724,7 @@ async function _sendChat(input, text, conv) {
       if (conv !== _chatConv) return;
       thinking.classList.remove('thinking');
       thinking.style.maxWidth = '100%';
-      thinking.innerHTML = '<div class="chat-web-tag">🌐 Recherche internet</div>' + mdToHtml(w.text) + webSourcesHtml(w.sources);
+      thinking.innerHTML = '<div class="chat-web-tag">🌐 Recherche internet</div>' + chatMd(w.text) + webSourcesHtml(w.sources);
       chatHistory.push({ role: 'user', content: text });
       chatHistory.push({ role: 'assistant', content: w.text });
       if (chatHistory.length > 24) chatHistory = chatHistory.slice(-24);
@@ -754,7 +760,7 @@ async function _sendChat(input, text, conv) {
         if (conv !== _chatConv) return;
         if (!gotText) { gotText = true; thinking.classList.remove('thinking'); thinking.style.maxWidth = '100%'; }
         var enBas = chatEnBas(msgs);
-        thinking.innerHTML = mdToHtml(full);
+        thinking.innerHTML = chatMd(full);
         if (enBas) msgs.scrollTop = msgs.scrollHeight;
       }, undefined, { tools: CHAT_TOOLS, toolChoice: forcer ? { type: 'function', function: { name: 'lancer_interrogation' } } : 'auto' });
       if (conv !== _chatConv) return;
@@ -769,7 +775,7 @@ async function _sendChat(input, text, conv) {
       updateHomeStats();
       var enBas2 = chatEnBas(msgs);
       if (reply.indexOf('##FICHE##') !== -1) chatAfficherReponse(thinking, reply, text);
-      else thinking.innerHTML = mdToHtml(reply);
+      else thinking.innerHTML = chatMd(reply);
       if (enBas2) msgs.scrollTop = msgs.scrollHeight;
       return;
     }
@@ -803,7 +809,7 @@ async function _sendChat(input, text, conv) {
 var CARTE_LABELS = { fiche: 'Fiche', flashcards: 'Flashcards' };
 function chatAfficherReponse(el, reply, demande) {
   var type = detectChatType(reply);
-  if (!type) { el.innerHTML = mdToHtml(reply); el.classList.remove('thinking'); return; }
+  if (!type) { el.innerHTML = chatMd(reply); el.classList.remove('thinking'); return; }
   var c = { type: type, topic: extractChatTopic(demande), reply: reply };
   addToHist(type, c.topic, CARTE_LABELS[type], reply);
   renderFavs();

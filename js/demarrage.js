@@ -22,6 +22,7 @@ function initApp() {
   updateHomeProgression();
   vcInit();
   mcRenderRev();
+  poRestaurer();
 }
 
 document.addEventListener('DOMContentLoaded', function() {

@@ -7,6 +7,7 @@
 var annStack = [];
 var annChatMsgs = [];
 var annChatCtx = '';
+var annEnvoi = null;   /* conversation (annChatMsgs) qui attend une reponse : un seul envoi a la fois */
 
 function annSetBack(show){ var b=document.getElementById('ann-back'); if(b) b.style.display = show ? 'inline-flex' : 'none'; }
 
@@ -233,9 +234,13 @@ function annGenerateExo(matId,themeId,th){
   var usr="Cree UN exercice type brevet original sur le theme : "+th.titre+". Niveau 3eme, calculs simples et exacts. "+
     "Respecte EXACTEMENT ce format, sans rien ecrire d autre :\n"+
     "TITRE: <titre court>\n<enonce puis 3 ou 4 questions numerotees 1. 2. 3.>\n===CORRECTION===\n<correction detaillee, question par question>\nPIEGE: <un piege classique du brevet a retenir>";
+  /* l'eleve a pu quitter cette page avant la fin : le resultat ne doit pas remplacer un autre ecran */
+  var attente=v.firstChild;
   callGroq([{role:'system',content:sys},{role:'user',content:usr}],1200,{noNiveau:true}).then(function(txt){
+    if(attente.parentNode!==v) return;
     annRenderGenExo(matId,themeId,th,txt);
   }).catch(function(err){
+    if(attente.parentNode!==v) return;
     v.innerHTML='<div class="ann-exo"><div class="ann-empty">Erreur : '+esc(err.message)+'<br><br><button class="btn btn-ghost" onclick="annPickAndRender(\''+matId+'\',\''+themeId+'\')">Réessayer</button></div></div>';
   });
 }
@@ -288,7 +293,8 @@ function annChatHtml(){
 function annChatReset(ctx){ annChatMsgs=[]; annChatCtx=ctx; }
 function annAutoGrow(ta){ ta.style.height='auto'; ta.style.height=Math.min(90,ta.scrollHeight)+'px'; }
 function annKey(ev){ if(ev.key==='Enter' && !ev.shiftKey){ ev.preventDefault(); annSend(); } }
-function annQuick(t){ var ta=document.getElementById('ann-chat-input'); if(ta) ta.value=t; annSend(); }
+function annOccupe(){ if(annEnvoi!==annChatMsgs) return false; toast('Attends la fin de la réponse…'); return true; }
+function annQuick(t){ if(annOccupe()) return; var ta=document.getElementById('ann-chat-input'); if(ta) ta.value=t; annSend(); }
 
 function annRenderChat(){
   var box=document.getElementById('ann-chat-msgs'); if(!box) return;
@@ -305,21 +311,22 @@ function annRenderChat(){
 
 function annSend(){
   var ta=document.getElementById('ann-chat-input'); if(!ta) return;
-  var q=ta.value.trim(); if(!q) return;
+  var q=ta.value.trim(); if(!q || annOccupe()) return;
   ta.value=''; ta.style.height='auto';
   markActivity();
   annChatMsgs.push({ role:'user', content:q });
   var sys={ role:'system', content:"Tu es un professeur de maths et de physique-chimie de college, patient et tres clair. Tu aides un eleve a comprendre UN exercice precis du brevet (niveau 3eme). Si l eleve n est pas en 3eme, explique avec les mots de sa classe et rappelle les notions qu il n a pas encore vues.\n\nREGLES IMPORTANTES :\n- Reste concentre UNIQUEMENT sur cet exercice et sur la question que pose l'eleve. Ne parle de rien d'autre.\n- Explique la METHODE etape par etape, avec des phrases courtes et simples, adaptees a sa classe.\n- Rappelle d'abord la formule ou la propriete utile, puis montre comment l'appliquer ICI, avec les valeurs de l'enonce.\n- Si l'eleve demande un indice, donne seulement la prochaine etape, sans donner le resultat final.\n- Si l'eleve demande la solution, detaille le calcul jusqu'au resultat, puis donne la reponse.\n- N'invente aucune donnee : utilise seulement l'enonce ci-dessous.\n- Quand l'eleve dit qu'il n'a pas compris, reformule ton explication plus simplement (d'autres mots, un petit exemple concret) jusqu'a ce qu'il comprenne, mais SANS ajouter d'etapes inutiles ni partir sur autre chose.\n- Reste bref et va droit au but : reponds a ce qui est demande, sans bla-bla et sans poser de question en retour a l'eleve.\n\nVoici l'exercice (enonce, questions et correction de reference) :\n\n"+annChatCtx };
-  var msgs=[sys].concat(annChatMsgs.map(function(m){ return { role:m.role, content:m.content }; }));
-  annChatMsgs.push({ role:'assistant', content:'' });
-  var idx=annChatMsgs.length-1;
+  var msgs=[sys].concat(chatHistIA(12,annChatMsgs));
+  /* changer d'exercice cree une autre conversation : la reponse a l'ancienne est alors ignoree */
+  var conv=annEnvoi=annChatMsgs, rep={ role:'assistant', content:'' };
+  conv.push(rep);
   annRenderChat();
   var btn=document.getElementById('ann-send'); if(btn) btn.disabled=true;
-  callGroqStream(msgs, function(full){ annChatMsgs[idx].content=full; annRenderChat(); }, 1100).then(function(){
-    if(btn) btn.disabled=false;
-  }).catch(function(err){
-    annChatMsgs[idx].content='Oups, une erreur est survenue : '+err.message;
-    annRenderChat();
+  function maj(texte){ rep.content=texte; if(conv===annChatMsgs) annRenderChat(); }
+  callGroqStream(msgs, maj, 1100).catch(function(err){
+    maj('Oups, une erreur est survenue : '+err.message);
+  }).then(function(){
+    if(annEnvoi===conv) annEnvoi=null;
     if(btn) btn.disabled=false;
   });
 }

@@ -104,6 +104,12 @@ async function testsCode() {
     });
   }
   for (const f of JSS) await test('Syntaxe JavaScript de ' + f, () => { new vm.Script(lire(f), { filename: f }); });
+  await test('Annales : énoncés écrits avec les accents', () => {
+    const w = {}; new Function('window', lire('annales-data.js'))(w);
+    const sans = /(?<![A-Za-zÀ-ÿ])(theoreme|probabilite|resous|developpe|cote|cotes|energie|electrique|masse volumique du materiau|precipite|reaction|developper|unite|verifie|resultat|ecris|egale?|eleves?|metre|hypotenuse|parallele|perimetre|equation|frequence|lumiere|intensite|resistance|tres|apres|meme|etre|ete)(?![A-Za-zÀ-ÿ])/i;
+    const m = JSON.stringify(w.ANNALES, (k, v) => k === 'id' ? undefined : v).match(sans);
+    vrai(!m, 'mot sans accent : ' + (m && m[0]));
+  });
 
   for (const f of HTMLS) {
     await test('Balises équilibrées dans ' + f + ' (<div>, <script>, fin de fichier)', () => {

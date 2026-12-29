@@ -653,7 +653,7 @@ function mcEtatFmt() {
    se pose donc pile sur le clavier, et la zone de texte s'arrete juste au-dessus. */
 function mcAjusterHauteur() {
   var p = document.getElementById('mc-panel'); if (!p || p.style.display === 'none') return;
-  var vv = window.visualViewport; if (!vv) return;
+  var vv = window.visualViewport; if (!vv || vv.scale > 1.01) return;   /* zoom a deux doigts : ce n'est pas le clavier */
   p.style.height = Math.round(vv.height) + 'px';
   p.style.top = Math.round(vv.offsetTop) + 'px';
 }

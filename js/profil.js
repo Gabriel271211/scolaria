@@ -152,6 +152,7 @@ async function changePassword() {
   var msg = document.getElementById('sec-msg');
   if (!np || !nc) { _secMsg('Remplis les deux champs.', false); return; }
   if (np.length < 6) { _secMsg('Mot de passe trop court (6 caractères minimum).', false); return; }
+  if (mdpEspaces(np)) { _secMsg(MDP_ESPACES, false); return; }
   if (np !== nc)  { _secMsg('Les mots de passe ne correspondent pas.', false); return; }
   if (!_supa || !currentUser) { _secMsg('Pas de connexion au compte pour le moment. Réessaie plus tard.', false); return; }
   var res = await _supa.auth.updateUser({ password: np });
@@ -171,6 +172,9 @@ function _secMsg(txt, ok) {
 }
 
 function saveProfile() {
+  /* prenom obligatoire : sans lui, l'app croit avoir affaire a un nouvel eleve et refait l'accueil */
+  var champ = document.getElementById('profil-prenom');
+  if (champ && !champ.value.trim()) { champ.classList.add('err'); champ.focus(); toast('Écris ton prénom pour sauvegarder'); return; }
   userProfile.prenom   = (document.getElementById('profil-prenom')  ? document.getElementById('profil-prenom').value.trim()  : '');
   userProfile.classe   = (document.getElementById('profil-classe')  ? document.getElementById('profil-classe').value          : '');
   userProfile.matiere  = (document.getElementById('profil-matiere') ? document.getElementById('profil-matiere').value         : '');

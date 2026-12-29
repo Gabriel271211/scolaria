@@ -604,6 +604,64 @@ async function testsNavigateur(nav, base) {
     });
     await o.fermer();
 
+    await test('Session expirée, app ouverte : bandeau « Me reconnecter », rien n\'est effacé', async () => {
+      const o = await ouvrir({ stockage: ELEVE, cloud: { __modif: 1, sk_prof: PROFIL } });
+      try {
+        await o.aller(); await o.attendre('_appDemarre === true', 8000);
+        const bandeau = () => o.ev('getComputedStyle(document.getElementById("session-bar")).display');
+        egal(await bandeau(), 'none', 'bandeau au départ');
+        await o.ev('_supa.auth.signOut({ scope: "local" })');
+        await o.attendre('getComputedStyle(document.getElementById("session-bar")).display === "flex"', 3000, 'bandeau absent');
+        await o.capture('session-expiree');
+        await o.ev('devoirs.push({ id: 5, mat: "Maths", desc: "après", due: "", date: "?", done: false }); saveDv(); setTimeout(reconnexion, 0)');
+        await o.attendre('getComputedStyle(document.getElementById("fb-auth-forms")).display === "flex"', 8000, 'écran de connexion absent');
+        vrai(/après/.test(await o.ev('localStorage.getItem("sk_dv")')), 'devoir perdu');
+        await o.ev('document.getElementById("fb-email").value = "eleve@test.local"; document.getElementById("fb-pass").value = "' + MOT_DE_PASSE + '"; submitFbAuth()');
+        await o.attendre('_appDemarre === true && !_syncEnAttente()', 8000, 'pas renvoyé après la reconnexion');
+        vrai(/après/.test(o.cloud.sk_dv || ''), 'devoir absent du cloud');
+        o.sansErreur(TOLERE_SYNC);
+      } finally { await o.fermer(); }
+    });
+
+    await test('Mot de passe avec une espace au bord : signalé partout, jamais retiré en cachette', async () => {
+      const o = await ouvrir({});
+      try {
+        await o.aller(); await o.attendre('getComputedStyle(document.getElementById("fb-auth-forms")).display === "flex"', 6000);
+        const erreur = '(document.getElementById("fb-login-err").textContent)';
+        await o.ev('switchFbMode("register"); document.getElementById("fb-email").value = "a@b.fr"; document.getElementById("fb-pass").value = document.getElementById("fb-pass2").value = " secret12"; submitFbAuth()');
+        vrai(/espace/.test(await o.ev(erreur)), 'inscription');
+        await o.ev('switchFbMode("login"); document.getElementById("fb-pass").value = "secret12 "; submitFbAuth()');
+        vrai(/espace/.test(await o.ev(erreur)), 'connexion');
+        await o.ev('document.getElementById("sec-pass-new").value = document.getElementById("sec-pass-confirm").value = "secret12 "; changePassword()');
+        vrai(/espace/.test(await o.ev('document.getElementById("sec-msg").textContent')), 'profil');
+        await o.aller('/reset-password.html');
+        await o.ev('showScreen(3); document.getElementById("inp-p1").value = document.getElementById("inp-p2").value = " secret12"; savePass()');
+        vrai(/espace/.test(await o.ev('document.getElementById("msg3").textContent')), 'réinitialisation');
+        o.sansErreur();
+      } finally { await o.fermer(); }
+    });
+
+    await test('Mot de passe oublié sans la bibliothèque de connexion : message et Réessayer', async () => {
+      const o = await ouvrir({ sansLib: true });
+      try {
+        await o.aller('/reset-password.html');
+        vrai(/Impossible de joindre/.test(await o.ev('document.getElementById("msg1").textContent')), 'pas de message');
+        egal(await o.ev('document.getElementById("btn1").textContent'), 'Réessayer');
+        await o.capture('mot-de-passe-sans-lib');
+        o.sansErreur();
+      } finally { await o.fermer(); }
+    });
+
+    await test('Mot de passe oublié : une erreur de « Renvoyer » est affichée, en français', async () => {
+      const o = await ouvrir({});
+      try {
+        await o.aller('/reset-password.html');
+        await o.ev('_supa.auth.signInWithOtp = function() { return Promise.resolve({ error: { message: "For security purposes, you can only request this after 30 seconds." } }); }; showScreen(2); resendCode()');
+        egal(await o.ev('[document.getElementById("msg2").textContent, document.getElementById("btn-resend").style.display]'), ['Trop de demandes. Attends une minute puis réessaie.', 'block']);
+        o.sansErreur();
+      } finally { await o.fermer(); }
+    });
+
     o = await ouvrir({});
     await test('reset-password.html se charge sans erreur, ses boutons fonctionnent', async () => {
       if (!LIB_SUPABASE) return 'SAUTE pas de copie de supabase-js';
@@ -1659,6 +1717,84 @@ async function testsNavigateur(nav, base) {
       egal(await o.ev('getComputedStyle(document.getElementById("vq-next-btn")).display !== "none"'), true, 'Passer');
     } finally { await o.ev('window.setTimeout = _st; closeVocalQuiz(); window.webkitSpeechRecognition = _SR; 1'); }
     o.sansErreur();
+  });
+
+  /* ── Compte, devoirs et affichage (audit déc. 2026, lot 5) ── */
+  await test('Profil : prénom vide refusé, l\'ancien est gardé', async () => {
+    const avant = await o.ev('localStorage.getItem("sk_prof")');
+    await o.ev('document.getElementById("profil-prenom").value = "  "; saveProfile()');
+    egal(await o.ev('[localStorage.getItem("sk_prof"), document.getElementById("profil-prenom").classList.contains("err"), !!userProfile.prenom]'), [avant, true, true]);
+    await o.ev('renderProfileUI(); document.getElementById("profil-prenom").classList.remove("err")');
+    o.sansErreur();
+  });
+
+  await test('Modifier un devoir : matière hors liste, texte long, date ; « fait » et numéro gardés', async () => {
+    const long = 'x'.repeat(600);
+    await o.ev('window._dv0 = JSON.stringify(devoirs); devoirs = [{ id: 1, mat: "Latin", desc: "' + long + '", due: "", date: "lundi", done: true }, { id: 2, mat: "Maths", desc: "b", due: "", date: "?", done: false }]; saveDv(); openMo(1)');
+    egal(await o.ev('[document.getElementById("mo-mat").value, document.getElementById("mo-desc").value.length, document.getElementById("mo-ok").textContent]'), ['Latin', 600, 'Enregistrer']);
+    await o.ev('moSave()');
+    egal(await o.ev('devoirs[0]'), { id: 1, mat: 'Latin', desc: long, due: '', date: 'lundi', done: true }, 'sans changement');
+    const y = await o.ev('vcYmd(vcAddDays(new Date(), 3))');
+    await o.ev('openMo(1); document.getElementById("mo-mat").value = "SVT"; document.getElementById("mo-desc").value = "corrigé"; moSetDue("' + y + '"); moSave()');
+    egal(await o.ev('var d = JSON.parse(localStorage.getItem("sk_dv")); [d.length, d[0].id, d[0].mat, d[0].desc, d[0].due, d[0].done]'), [2, 1, 'SVT', 'corrigé', y, true]);
+    await o.ev('goSec("s-devoirs", document.querySelector(\'.nav-btn[onclick*="s-devoirs"]\')); document.getElementById("dvc_2").click()');
+    await o.capture('devoir-ouvert');
+    await o.ev('document.querySelector("#dvc_2 .dv-modif").click()'); await pause(50);
+    egal(await o.ev('document.getElementById("mo").classList.contains("open") && document.getElementById("mo-desc").value'), 'b', 'bouton Modifier');
+    await o.capture('devoir-modifier');
+    await o.ev('closeMo(); devoirs = devoirs.filter(function(d) { return d.id !== 2; }); openMo(); 1');
+    egal(await o.ev('[document.getElementById("mo-ok").textContent, document.getElementById("mo-desc").value]'), ['Ajouter', ''], 'nouveau devoir');
+    await o.ev('closeMo(); devoirs = JSON.parse(_dv0); saveDv(); renderDevoirs()');
+    o.sansErreur();
+  });
+
+  await test('Modifier un contrôle : planning refait si la date change, gardé sinon ; retour au détail', async () => {
+    await o.ev('window._ct0 = localStorage.getItem("sk_ctrl"); vcSave([{ id: "cm", mat: "Maths", date: vcYmd(vcAddDays(new Date(), 5)), heure: "08:00", sujets: ["Thalès"], rappel: false, plan: [{ titre: "T", date: vcYmd(new Date()), taches: ["a"] }], done: { "0-0": 1 } }]); openVeilleControle("cm"); vcShowForm("cm")');
+    await o.capture('controle-modifier');
+    egal(await o.ev('history.length && navFermerHaut() && document.getElementById("vc-ttl").textContent'), 'Contrôle', 'retour');
+    o.dialogues = []; o.appelsIA = [];
+    await o.ev('vcShowForm("cm"); vcDraft.heure = "09:00"; vcCreate()');
+    egal([o.dialogues.length, o.appelsIA.length, await o.ev('var c = vcGet("cm"); [vcLoad().length, c.heure, c.done["0-0"]]')], [0, 0, [1, '09:00', 1]], 'heure seule');
+    o.ia.push(iaTexte('JOUR 1 | Neuf\n- tâche'));
+    await o.ev('vcShowForm("cm"); vcSetDate(vcYmd(vcAddDays(new Date(), 2))); vcCreate()');
+    await o.attendre('!_vcGen.cm && vcGet("cm").plan[0].titre === "Neuf"', 4000, 'planning pas refait');
+    egal([o.dialogues.length, await o.ev('[vcLoad().length, vcDiff(vcGet("cm").date), Object.keys(vcGet("cm").done).length]')], [1, [1, 2, 0]]);
+    await o.ev('closeVeilleControle(); _ct0 === null ? localStorage.removeItem("sk_ctrl") : localStorage.setItem("sk_ctrl", _ct0); renderDevoirs()');
+    o.sansErreur();
+  });
+
+  await test('Tableau de 5 colonnes à 360 px : mots entiers, défilement dans le tableau seulement', async () => {
+    await o.s('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 2, mobile: true });
+    await o.ev('goSec("s-chat", document.querySelector(\'.nav-btn[onclick*="s-chat"]\')); window._b = addMsg("", "ai"); _b.innerHTML = chatMd("| Polygone | Côtés | Diagonales | Angles | Exemple |\\n| --- | --- | --- | --- | --- |\\n| Quadrilatère | 4 | 2 | 360° | Parallélogramme |\\n| Pentagone | 5 | 5 | 540° | Pentagone régulier |"); 1');
+    await o.capture('tableau-360');
+    const r = await o.ev('var t = _b.querySelector("table"), th = _b.querySelectorAll("th")[1]; [t.scrollWidth > t.clientWidth, th.offsetHeight < 40, _b.scrollWidth <= _b.clientWidth + 1, document.documentElement.scrollWidth <= 360]');
+    egal(r, [true, true, true, true], 'défile, mot entier, bulle, page');
+    await o.ev('_b.remove(); 1');
+    await o.s('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    o.sansErreur();
+  });
+
+  await test('Boutons d\'au moins 40 × 40 px, zoom à deux doigts permis', async () => {
+    vrai(!/user-scalable|maximum-scale/.test(await o.ev('document.querySelector("meta[name=viewport]").content')), 'zoom interdit');
+    await o.ev('window._dv0 = JSON.stringify(devoirs); devoirs = [{ id: 1, mat: "A", desc: "a", due: "", date: "?", done: false }]; renderDevoirs(); saveRevDeck("Taille", [{ q: "a", a: "b" }]); addToHist("fiche", "T", "Fiche", "x"); 1');
+    const petits = (aller, sel) => o.ev('(function() { ' + aller + '; return ' + JSON.stringify(sel) + '.filter(function(s) { var e = document.querySelector(s), r = e && e.getBoundingClientRect(); return !r || r.width < 40 || r.height < 40; }); })()');
+    egal(await petits('goSec("s-devoirs", document.querySelector(\'.nav-btn[onclick*="s-devoirs"]\'))', ['.dv-tm', '.dv-ai', '.dv-del']), [], 'devoirs');
+    egal(await petits('goSec("s-revisions", document.querySelector(\'.nav-btn[onclick*="s-revisions"]\')); showRevStep(1)', ['.rev-deck-del', '#rev-s1 .lien-tout']), [], 'révisions');
+    egal(await petits('openHistPanel()', ['#hist-panel .lien-tout', '.hist-del']), [], 'historique');
+    egal(await petits('closeHistPanel(); openTool("moy")', ['.ndel']), [], 'moyenne');
+    await o.ev('closeTool("moy"); devoirs = JSON.parse(_dv0); renderDevoirs(); localStorage.removeItem("sk_decks"); localStorage.removeItem("sk_hist"); renderRevDecks()');
+    o.sansErreur();
+  });
+
+  await test('Contraste d\'au moins 4,5 (clair et sombre)', async () => {
+    const mesure = 'function lum(c) { var m = c.match(/[\\d.]+/g).slice(0, 3).map(function(x) { x /= 255; return x <= .03928 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4); }); return .2126 * m[0] + .7152 * m[1] + .0722 * m[2]; }' +
+      'function ct(txt, fond) { var d = document.createElement("div"); d.style.color = txt; d.style.backgroundColor = fond; document.body.appendChild(d); var s = getComputedStyle(d), a = lum(s.color), b = lum(s.backgroundColor); d.remove(); return (Math.max(a, b) + .05) / (Math.min(a, b) + .05); }';
+    const paires = [['var(--danger)', 'var(--bg)'], ['var(--danger)', 'var(--card)'], ['var(--success)', 'var(--bg)'], ['#fff', 'var(--accent-f)'], ['var(--mu)', 'var(--bg)']];
+    for (const sombre of [false, true]) {
+      egal(await o.ev('(function() { ' + mesure + ' var avant = document.body.classList.contains("dark"); document.body.classList.toggle("dark", ' + sombre + '); var r = ' + JSON.stringify(paires) +
+        '.filter(function(p) { return ct(p[0], p[1]) < 4.5; }); ["facile", "moyen", "difficile"].forEach(function(n) { var e = document.createElement("span"); e.className = "ann-diff " + n; document.body.appendChild(e); var s = getComputedStyle(e); if (ct(s.color, s.backgroundColor) < 4.5) r.push(n); e.remove(); });' +
+        ' var b = getComputedStyle(document.getElementById("hdr-streak-badge")); if (ct(b.color, b.backgroundColor) < 4.5) r.push("série"); document.body.classList.toggle("dark", avant); return r; })()'), [], sombre ? 'mode sombre' : 'mode clair');
+    }
   });
 
   await test('IA : le niveau est ajouté partout sauf avec { noNiveau: true }', async () => {

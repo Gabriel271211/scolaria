@@ -21,7 +21,7 @@ Tu travailles sur **ScolarIA**, une application scolaire pour élèves français
 | `DOCUMENTATION.md` | Doc complète (architecture, connexions, fonctionnalités, données). |
 | `CONTEXTE-PROMPT.md` | Prompt de contexte à copier-coller dans une autre IA. |
 | `RECAP_SESSION.md` | **Objectifs / feuille de route** + checklist de session. |
-| `tests/run.mjs` | **Tests automatiques** (139 tests, ~1 min, sans dépendance : Node + Chrome du PC, Supabase et IA simulés). `node tests/run.mjs` après CHAQUE modif. Non déployé (`.vercelignore`). Détail : `DOCUMENTATION.md` § 8 bis. |
+| `tests/run.mjs` | **Tests automatiques** (149 tests, ~1 min, sans dépendance : Node + Chrome du PC, Supabase et IA simulés). `node tests/run.mjs` après CHAQUE modif. Non déployé (`.vercelignore`). Détail : `DOCUMENTATION.md` § 8 bis. |
 
 ### Connexions externes
 - **Supabase** (`vefnkztjmodchvmspukh`) : auth email/mdp, sync cloud (table `user_data`), Edge Function `groq-proxy`. ⚠️ Projet gratuit : **mis en pause après ~7 jours d'inactivité** → connexion ET IA cassées. **Évité par la tâche GitHub Actions `.github/workflows/supabase-reveil.yml`** (requête quotidienne + vérif auth, proxy IA et fonction supprimer-compte ; si ça ne répond pas, la tâche échoue et GitHub envoie un e-mail). Si l'adresse `*.supabase.co` ne répond plus : dashboard Supabase → Restore project.
@@ -90,6 +90,9 @@ node tests/run.mjs synchro    # un seul groupe (démarrage, synchro, écrans, fo
 - **Révisions** : `type`, durée et nom sont notés au lancement ; après l'attente, `revAttend(gen)` dit si l'élève regarde encore (sinon : enregistrer + toast, sans changer d'écran). Cours source : `revDepuisCours()` / `revOublierCours()`. Paquets : `saveRevDeck()` ne remplace et ne supprime jamais rien (« Nom (2) »). Lignes de tableau : `tabCellules()`, jamais `split('|')` (cartes avec |x|) ; ajouter `FLASH_BARRE` aux prompts de flashcards. `compterFiche()` à la création seulement.
 - **Révision espacée** (`rs*` dans `js/revisions.js`) : l'état est sur chaque carte de `sk_decks` (`n`, `due`, `vu`), jamais ailleurs ; sans `due` = jamais revue (anciens paquets). Calcul dans `rsSuivant()`, paliers `RS_PALIERS`. Ouvrir une séance : `revStartSession(cartes, idPaquet)`, sinon les réponses ne sont pas notées. Fusion carte par carte : `_fuPaquet()`.
 - **Suppressions** : `toastAnnuler(msg, annuler)` (bouton Annuler 5 s) ou `confirm()`. Jamais de suppression muette.
+- **Affichage** : bouton à texte blanc → fond `var(--accent-f)` (pas `--accent`, trop clair en mode nuit) ; texte rouge/vert → `--danger` / `--success` ; contraste ≥ 4,5 ; zone tactile ≥ 40 × 40 px. Le zoom à deux doigts est permis : tout calcul avec `visualViewport` doit ignorer `scale > 1.01` (ce n'est pas le clavier).
+- **Modifier** : `openMo(id)` (devoir) et `vcShowForm(id)` (contrôle) réutilisent les formulaires de création ; relire l'élément par son `id` à l'enregistrement (la synchro a pu recharger la liste).
+- **Mot de passe** : jamais de `trim()` ; une espace au bord est signalée (`mdpEspaces()`). Session perdue, app ouverte → bandeau `#session-bar` (`_sessionPerdue()`).
 - **Bouton retour Android** : toute nouvelle fenêtre/panneau doit être ajoutée à `navOuvert()` ET `navFermerHaut()` (sinon le retour ferme l'app). Mes cours garde son propre historique (`mcSyncHistorique`).
 - **Devoirs** : vraie date `due` (`AAAA-MM-JJ`) ; libellé (« Demain »…) et urgence calculés chaque jour (`dvGroupe`, `dvUrg`). Ne plus stocker de date en texte relatif.
 - **Série (streak)** : `markActivity()` seulement quand l'élève travaille vraiment ; `updateStreak()` ne fait qu'afficher. Dates locales (`vcYmd`), jamais `toISOString()` (UTC).

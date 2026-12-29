@@ -270,7 +270,7 @@ async function revStart() {
           '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--mu)" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>' +
         '</div>' +
         '<div style="display:flex;gap:8px;margin-top:16px">' +
-          '<button onclick="reopenHist(' + hid + ')" style="flex:1;padding:14px;border:none;border-radius:14px;background:var(--accent);color:#fff;font-size:14px;font-weight:800;font-family:var(--fb);cursor:pointer">Voir le résultat</button>' +
+          '<button onclick="reopenHist(' + hid + ')" style="flex:1;padding:14px;border:none;border-radius:14px;background:var(--accent-f);color:#fff;font-size:14px;font-weight:800;font-family:var(--fb);cursor:pointer">Voir le résultat</button>' +
           '<button id="gen-fav-btn" onclick="toggleFav(' + hid + ',\'gen-fav-ico\')" style="width:52px;height:52px;border-radius:14px;border:1.5px solid var(--bord);background:var(--card);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;-webkit-tap-highlight-color:transparent">' +
             '<svg id="gen-fav-ico" viewBox="0 0 24 24" width="20" height="20" fill="' + _ff + '" stroke="' + _fs + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' +
           '</button>' +
@@ -564,7 +564,7 @@ function revShowResult() {
       '</div>' +
       (suite ? '<div class="rs-suite">Prochaines cartes à revoir ' + rsQuand(suite) + '.</div>' : '') +
       (reste ? '<button class="rev-see-btn" onclick="rsLancer()">Continuer (encore ' + rsNb(reste) + ')</button>' : '') +
-      '<button style="width:100%;background:var(--accent);color:#fff;border:none;border-radius:14px;padding:16px;font-size:15px;font-weight:800;cursor:pointer;margin-bottom:12px" onclick="revStartSession(revSession)">Recommencer</button>' +
+      '<button style="width:100%;background:var(--accent-f);color:#fff;border:none;border-radius:14px;padding:16px;font-size:15px;font-weight:800;cursor:pointer;margin-bottom:12px" onclick="revStartSession(revSession)">Recommencer</button>' +
       '<button style="width:100%;background:var(--card);color:var(--tx);border:1.5px solid var(--bord);border-radius:14px;padding:14px;font-size:14px;font-weight:700;cursor:pointer" onclick="showRevStep(1)">Retour accueil</button>' +
     '</div>';
 }
@@ -621,7 +621,7 @@ function renderRevDecks() {
           '<div class="rev-deck-name">' + esc(d.name) + '</div>' +
           '<div class="rev-deck-meta">' + (+d.count || 0) + ' carte' + (d.count > 1 ? 's' : '') + ' &middot; ' + esc(d.date || '') + (dues ? ' &middot; <b class="rs-dues">' + dues + ' à revoir</b>' : '') + '</div>' +
         '</div>' +
-        '<button onclick="event.stopPropagation();deleteRevDeck(' + d.id + ')" style="background:none;border:none;cursor:pointer;padding:6px;opacity:.4;display:flex;align-items:center;-webkit-tap-highlight-color:transparent">' +
+        '<button onclick="event.stopPropagation();deleteRevDeck(' + d.id + ')" class="rev-deck-del" aria-label="Supprimer le paquet">' +
           '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--mu)" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>' +
         '</button>' +
       '</div>';

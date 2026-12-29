@@ -88,7 +88,7 @@ function vcSetHeader(title, back) {
 
 /* ── Liste ── */
 function vcShowList() {
-  vcCurId = null;
+  vcCurId = null; vcDraft = null;
   vcSetHeader('Mes contrôles', false);
   /* on oublie les controles passes depuis plus de 7 jours */
   var all = vcLoad();
@@ -120,8 +120,23 @@ function vcShowList() {
   document.getElementById('vc-view').innerHTML = html;
 }
 
+/* Fleche de retour : modification -> detail du controle ; sinon -> liste */
+function vcRetour() {
+  if (vcCurId === null && vcDraft && vcDraft.id) vcShowDetail(vcDraft.id); else vcShowList();
+}
+
 /* ── Formulaire ── */
-function vcShowForm() {
+/* id : modifier ce controle ; sans id : nouveau */
+function vcShowForm(id) {
+  var c = id ? vcGet(id) : null;
+  if (c && _vcGen[id]) { toast('Ton planning est en préparation : attends quelques secondes'); return; }
+  if (c) {
+    vcCurId = null;
+    vcDraft = { id: c.id, mat: c.mat, date: c.date, heure: c.heure || '', sujets: (c.sujets || []).slice(), pending: '', rappel: !!c.rappel };
+    vcSetHeader('Modifier le contrôle', true);
+    vcRenderForm();
+    return;
+  }
   vcDraft = { mat: '', date: vcYmd(vcAddDays(new Date(), 1)), heure: '', sujets: [], pending: '',
               rappel: vcNotifSupported() && Notification.permission !== 'denied' };
   vcSetHeader('Nouveau contrôle', true);
@@ -153,7 +168,7 @@ function vcRenderForm() {
     '<div class="vc-switch-row" onclick="vcDraft.rappel=!vcDraft.rappel;vcRenderForm()">' +
       '<div><b>Rappels</b><span>La veille au soir, le matin du contrôle et les jours de révision</span></div>' +
       '<div class="vc-switch' + (dr.rappel ? ' on' : '') + '"></div></div>' +
-    '<button class="rev-go-btn" onclick="vcCreate()">Créer mon planning</button>';
+    '<button class="rev-go-btn" onclick="vcCreate()">' + (dr.id ? 'Enregistrer' : 'Créer mon planning') + '</button>';
 }
 function vcSetDate(y) {
   if (!y) return;
@@ -172,19 +187,33 @@ function vcAddSujet() {
 function vcRemoveSujet(i) { vcDraft.sujets.splice(i, 1); vcRenderForm(); }
 
 function vcCreate() {
-  var dr = vcDraft;
+  var dr = vcDraft, avant = dr.id ? vcGet(dr.id) : null;
+  if (dr.id && !avant) { toast('Ce contrôle a été supprimé sur un autre appareil'); vcShowList(); return; }
   dr.mat = (dr.mat || '').trim();
   if (!dr.mat) { toast('Indique la matière'); var m = document.getElementById('vc-mat'); if (m) m.focus(); return; }
-  if (!dr.date || vcDiff(dr.date) < 0) { toast('Choisis une date à venir'); return; }
+  if (!dr.date || (vcDiff(dr.date) < 0 && !(avant && avant.date === dr.date))) { toast('Choisis une date à venir'); return; }
   /* un sujet tape mais pas encore ajoute compte quand meme */
   var pending = (dr.pending || '').trim();
   if (pending && dr.sujets.indexOf(pending) === -1) dr.sujets.push(pending);
   dr.pending = '';
+  if (avant) { vcModifier(avant, dr); return; }
   var c = { id: 'c' + Date.now(), mat: dr.mat, date: dr.date, heure: dr.heure || '', sujets: dr.sujets.slice(), rappel: !!dr.rappel, plan: null, done: {} };
   vcPut(c);
   if (c.rappel) vcEnableNotifs(c.id);
   vcGenPlan(c.id);      /* marque "en preparation" tout de suite (avant le 1er await)... */
   vcShowDetail(c.id);   /* ...donc le detail affiche le chargement */
+}
+
+function vcModifier(c, dr) {
+  var change = c.mat !== dr.mat || c.date !== dr.date || (c.sujets || []).join('\n') !== dr.sujets.join('\n');
+  var rappel = dr.rappel && !c.rappel;
+  c.mat = dr.mat; c.date = dr.date; c.heure = dr.heure || ''; c.sujets = dr.sujets.slice(); c.rappel = !!dr.rappel;
+  vcPut(c);
+  if (rappel) vcEnableNotifs(c.id);
+  /* le planning suit la date et les sujets : l'eleve choisit, ses taches cochees ne sont pas perdues en silence */
+  var n = Object.keys(c.done || {}).filter(function(k) { return c.done[k]; }).length;
+  if (change && vcDiff(c.date) >= 0 && (!c.plan || confirm('Refaire le planning avec ces changements ?' + (n ? ' Tes tâches cochées seront décochées.' : '') + '\n\nAnnuler : garder le planning actuel.'))) vcGenPlan(c.id);
+  vcShowDetail(c.id);
 }
 
 /* ── Planning IA ── */
@@ -243,7 +272,7 @@ function vcParsePlan(txt, dates) {
 /* ── Detail d'un controle ── */
 function vcShowDetail(id) {
   var c = vcGet(id); if (!c) { vcShowList(); return; }
-  vcCurId = id;
+  vcCurId = id; vcDraft = null;
   vcSetHeader('Contrôle', true);
   var n = vcDiff(c.date);
   var html = '<div class="vc-hero"><div class="vc-hero-top"><div>' +
@@ -283,6 +312,7 @@ function vcShowDetail(id) {
       '<div class="vc-switch' + (c.rappel ? ' on' : '') + '"></div></div>';
   html += '<div class="vc-actions">' +
     '<button class="rev-go-btn" style="margin-top:0" onclick="vcCreateFlash(\'' + c.id + '\')">Flashcards sur ces sujets</button>' +
+    '<button class="vc-btn2" onclick="vcShowForm(\'' + c.id + '\')">Modifier</button>' +
     '<button class="vc-btn2" onclick="vcRefairePlan(\'' + c.id + '\')">Refaire le planning</button>' +
     '<button class="vc-btn2 del" onclick="vcDelete(\'' + c.id + '\')">Supprimer ce contrôle</button></div>';
   document.getElementById('vc-view').innerHTML = html;

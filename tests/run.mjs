@@ -1627,7 +1627,7 @@ async function testsNavigateur(nav, base) {
     egal(await o.ev('document.getElementById("mbig").textContent'), '14.00/20', 'moyenne');
     await o.ev('document.querySelector("#nl .ndel").click(); closeTool("moy"); openTool("pomo")');
     vrai(await o.ev('poR && poS > 1190 && poS <= 1200 && /^(20:00|19:5\\d)$/.test(document.getElementById("pdig").textContent)'), 'minuteur en marche : ' + await o.ev('document.getElementById("pdig").textContent'));
-    egal(await o.ev('document.getElementById("ppbtn").textContent'), '⏸', 'bouton');
+    egal(await o.ev('document.getElementById("ppbtn").classList.contains("joue")'), true, 'bouton');
     await o.capture('pomodoro-retrouve');
     /* en pause */
     await o.ev('togglePomo()'); const s = await o.ev('poS');
@@ -1650,15 +1650,15 @@ async function testsNavigateur(nav, base) {
   });
 
   await test('Pomodoro : la piste audio sonne à l\'heure même si la page est gelée (téléphone verrouillé)', async () => {
-    /* piste de chaque phase : silence complet, puis SA sonnerie pile a la fin, de bout en bout */
+    /* piste de chaque phase : silence complet, puis la fanfare pile a la fin, de bout en bout */
     egal(await o.ev(`(async () => { var ac = new OfflineAudioContext(1, 44100, 44100), out = [];
-      for (var nom of ['focus', 'pause']) {
-        var son = await poSonCharge(nom), seul = (await ac.decodeAudioData(son.slice(0))).duration;
-        var b = await ac.decodeAudioData(await poPiste(nom === 'focus' ? 1500 : 300, son).arrayBuffer()), d = b.getChannelData(0), t = nom === 'focus' ? 1500 : 300;
+      for (var t of [1500, 300]) {
+        var son = await poSonCharge(), seul = (await ac.decodeAudioData(son.slice(0))).duration;
+        var b = await ac.decodeAudioData(await poPiste(t, son).arrayBuffer()), d = b.getChannelData(0);
         var i = 0, max = 0; while (i < d.length && Math.abs(d[i]) < 0.02) i++; for (var k = i; k < d.length; k++) max = Math.max(max, Math.abs(d[k]));
         out.push(Math.abs(i / b.sampleRate - t) < 0.4, max > 0.5, Math.abs(b.duration - t - seul) < 0.2, seul > 4 && seul < 8);
       }
-      return out.concat(PO_SONS.focus !== PO_SONS.pause); })()`), [true, true, true, true, true, true, true, true, true], 'silence puis sonnerie');
+      return out; })()`), [true, true, true, true, true, true, true, true], 'silence puis sonnerie');
     await o.ev('openTool("pomo"); resetPomo(); window._al = 0; pomoAlert = function() { _al++; }; togglePomo(); 1');
     await o.attendre('poSon && !poSon.a.paused && poSon.a.currentTime > 0', 5000, 'la piste ne se lance pas');
     egal(await o.ev('[Math.round(poSon.reste), navigator.mediaSession.metadata.title]'), [1500, 'Pomodoro : focus']);
@@ -1669,13 +1669,14 @@ async function testsNavigateur(nav, base) {
     await o.attendre('poSon && poSon.a.ended', 14000, 'la piste ne va pas au bout sans JavaScript');
     egal(await o.ev('var c = poC; poTick(); [poC - c, _al, poW]'), [1, 0, false], 'au déverrouillage : compté, sans sonner deux fois');
     egal(await o.ev('resetPomo(); togglePomo(); poSkip(); [poSon, _al]'), [null, 0], '« Passer » : pas de sonnerie');
-    egal(await o.ev('togglePomo(); var n = [navigator.mediaSession.metadata.title, poSonnerie()]; togglePomo(); n'), ['Pomodoro : pause', 'pause'], 'la pause a sa propre sonnerie');
-    /* reglage coupe : aucun son en fond, l'app sonne elle-meme, et le choix est garde */
-    await o.ev('resetPomo(); poVerrBascule(); togglePomo(); 1');
-    egal(await o.ev('var s = poSon; poFin = Date.now(); poTick(); [s, _al]'), [null, 1], 'réglage coupé');
+    egal(await o.ev('togglePomo(); var n = [navigator.mediaSession.metadata.title, !!poSon]; togglePomo(); n'), ['Pomodoro : pause', true], 'la pause a aussi sa piste');
+    /* piste refusee par Chrome : l'app sonne elle-meme */
+    egal(await o.ev('resetPomo(); togglePomo(); poSonStop(); poFin = Date.now(); poTick(); _al'), 1, 'sonnerie de secours');
+    /* plus de reglage : un ancien choix « coupe » est ignore, l'alarme est toujours active */
+    await o.ev('resetPomo(); localStorage.setItem("sk_pomo", JSON.stringify(Object.assign(JSON.parse(localStorage.getItem("sk_pomo")), { v: false })))');
     await o.aller(); await o.attendre('_appDemarre === true', 8000);
-    egal(await o.ev('[poVerr, document.getElementById("po-verr").classList.contains("on")]'), [false, false], 'réglage gardé');
-    await o.ev('poVerrBascule(); resetPomo(); 1');
+    await o.ev('openTool("pomo"); togglePomo(); 1'); await o.attendre('!!poSon', 5000, 'alarme toujours active');
+    await o.ev('resetPomo(); 1');
   });
 
   await test('Pomodoro : « Passer » ne compte rien, une vraie fin compte', async () => {

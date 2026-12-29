@@ -938,15 +938,11 @@
         </div>
       </div>
       <div class="pctrl">
-        <button class="pbtn pr" onclick="resetPomo()">↺</button>
-        <button class="pbtn pp" id="ppbtn" onclick="togglePomo()">▶</button>
-        <button class="pbtn ps" onclick="poSkip()" aria-label="Passer à la suite">⏭</button>
+        <button class="pbtn pr" onclick="resetPomo()" aria-label="Remettre à zéro"><svg class="ic-trait" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 108-8 8.6 8.6 0 00-6 2.5L4 8.5"/><path d="M4 4v4.5h4.5"/></svg></button>
+        <button class="pbtn pp" id="ppbtn" onclick="togglePomo()" aria-label="Démarrer"><svg class="ic-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><svg class="ic-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button>
+        <button class="pbtn ps" onclick="poSkip()" aria-label="Passer à la suite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5.5v13l9-6.5zM16 5.5h2.6v13H16z"/></svg></button>
       </div>
       <div class="pomo-quote" id="pomo-quote">Lance le timer pour commencer</div>
-    </div>
-    <div class="vc-switch-row" id="po-verr-row" role="switch" aria-checked="true" tabindex="0" style="margin-top:14px" onclick="poVerrBascule()">
-      <div><b>Sonner téléphone verrouillé</b><span>Ta musique se met en pause pendant le minuteur</span></div>
-      <div class="vc-switch on" id="po-verr"></div>
     </div>
     <div class="pstats" style="margin-top:16px">
       <div class="pst"><div class="pstn" id="pc">0</div><div class="pstl">Pomodoros</div></div>

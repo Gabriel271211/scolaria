@@ -33,7 +33,7 @@
 | **Audit de déc. 2026, lot 4 : calculs, Pomodoro et annales** : calculatrice en degrés avec écritures normales, 36 km/h = 10 m/s, moyenne qui signale les valeurs impossibles, notes et minuteur retrouvés après rechargement, « Passer » ne compte plus, réponses tardives de l'IA ignorées dans les annales | ✅ |
 | **Révision espacée des flashcards** (déc. 2026, n° 11 de l'audit) : chaque carte a sa prochaine date, encadré « À revoir aujourd'hui », anciens paquets compatibles, réponses fusionnées entre appareils | ✅ |
 | **Synchro après une coupure réseau** (déc. 2026) : un envoi raté repart tout seul (5 s, 15 s, 30 s…) ; réponse du cloud perdue = plus de devoir en double ni de devoir supprimé qui revient, même avec deux appareils | ✅ |
-| **Alarme du Pomodoro téléphone verrouillé** (piste audio, réglage dans la fenêtre Pomodoro) | ✅ |
+| **Alarme du Pomodoro téléphone verrouillé** (piste audio, toujours active) | ✅ |
 | **Audit de déc. 2026, lot 6** : fichiers internes retirés du site, CSP, droits de la base (`supabase/sql/droits.sql`, à lancer), texte des rappels plus honnête | ✅ |
 | **Barre de saisie du chat refaite** : menu du bas caché quand le clavier s'ouvre, barre posée sur le clavier | ✅ |
 | **Audit de déc. 2026, lot 5 : compte, devoirs et affichage** : modifier un devoir ou un contrôle, session expirée signalée, mot de passe oublié, tableaux, contrastes, boutons, zoom (accents des annales : à part) | ✅ |

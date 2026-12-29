@@ -98,12 +98,12 @@ function togglePomo() {
    Android gele la page quand l'ecran est verrouille : aucun minuteur JavaScript ne peut sonner.
    Un son deja en lecture, lui, continue (comme un lecteur de musique) : on joue donc UNE piste faite
    de silence jusqu'a la fin de la phase, puis de la sonnerie. Elle prend la place de la musique d'une
-   autre app : reglage #po-verr (poVerr), garde dans sk_pomo.
+   autre app. Toujours active (choix de Gabriel) : pas de reglage.
    Sonnerie : MP3 mono 44,1 kHz, 64 kbit/s constant, sans reservoir ni en-tete (voir DOCUMENTATION.md) :
    on peut donc coller des trames de silence devant, sans rien decoder. */
 var PO_SON = 'sons/fanfare.mp3';   /* fin du travail et fin de la pause */
 var PO_TRAME = 1152 / 44100;   /* duree d'une trame MP3 (s) */
-var poVerr = true, poSon = null;   /* poSon : { a: Audio, url, reste: secondes de silence } */
+var poSon = null;   /* poSon : { a: Audio, url, reste: secondes de silence } */
 var _poFanfare = null;   /* sonnerie deja telechargee */
 function poSonCharge() {
   if (_poFanfare) return Promise.resolve(_poFanfare);
@@ -128,7 +128,7 @@ function poSonStop() {
 }
 function poSonLance() {
   poSonStop();
-  if (!poR || !poVerr) return;
+  if (!poR) return;
   var son = _poFanfare, fin = poFin;
   if (!son) {   /* pas encore telechargee : on lance des qu'elle est la, si le minuteur n'a pas change */
     poSonCharge().then(function() { if (poR && !poSon && poFin === fin) poSonLance(); }).catch(function() {});
@@ -154,15 +154,6 @@ function poSonLance() {
 function poSonSonne() {
   return !!poSon && (poSon.a.ended || (!poSon.a.paused && poSon.a.currentTime > poSon.reste - 2));
 }
-function poVerrBascule() {
-  poVerr = !poVerr; poVerrMaj();
-  if (poVerr) poSonLance(); else poSonStop();
-  poSauver();
-}
-function poVerrMaj() {
-  document.getElementById('po-verr').classList.toggle('on', poVerr);
-  document.getElementById('po-verr-row').setAttribute('aria-checked', String(poVerr));
-}
 /* minuteur en marche jusqu'a poFin */
 function poMarche() {
   poR = true;
@@ -180,13 +171,12 @@ function poSkip() { var phase = poW; poTick(); if (poW === phase) poEnd(true); }
 /* ── Garde sur ce telephone (sk_pomo) : le minuteur survit a un rechargement ou a l'app fermee.
    w = travail, s = secondes restantes, fin = heure de fin (0 = arrete), c/f/k = compteurs du jour j ── */
 function poSauver() {
-  skEcrire('sk_pomo', JSON.stringify({ w: poW, s: poS, fin: poR ? poFin : 0, c: poC, f: poF, k: poSk, v: poVerr, j: vcYmd(new Date()) }));
+  skEcrire('sk_pomo', JSON.stringify({ w: poW, s: poS, fin: poR ? poFin : 0, c: poC, f: poF, k: poSk, j: vcYmd(new Date()) }));
 }
 function poRestaurer() {
   var p = _fuJson(localStorage.getItem('sk_pomo'));
   if (!_fuObjet(p)) return;
   clearInterval(poI); poR = false; poSonStop();
-  poVerr = p.v !== false; poVerrMaj();
   var auj = vcYmd(new Date());
   poW = p.w !== false; poS = +p.s || (poW ? 25*60 : 5*60);
   if (p.j === auj) { poC = +p.c || 0; poF = +p.f || 0; poSk = +p.k || 0; }

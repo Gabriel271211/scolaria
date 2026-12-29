@@ -1670,12 +1670,13 @@ async function testsNavigateur(nav, base) {
     egal(await o.ev('var c = poC; poTick(); [poC - c, _al, poW]'), [1, 0, false], 'au déverrouillage : compté, sans sonner deux fois');
     egal(await o.ev('resetPomo(); togglePomo(); poSkip(); [poSon, _al]'), [null, 0], '« Passer » : pas de sonnerie');
     egal(await o.ev('togglePomo(); var n = [navigator.mediaSession.metadata.title, !!poSon]; togglePomo(); n'), ['Pomodoro : pause', true], 'la pause a aussi sa piste');
-    /* reglage coupe : aucun son en fond, l'app sonne elle-meme, et le choix est garde */
-    await o.ev('resetPomo(); poVerrBascule(); togglePomo(); 1');
-    egal(await o.ev('var s = poSon; poFin = Date.now(); poTick(); [s, _al]'), [null, 1], 'réglage coupé');
+    /* piste refusee par Chrome : l'app sonne elle-meme */
+    egal(await o.ev('resetPomo(); togglePomo(); poSonStop(); poFin = Date.now(); poTick(); _al'), 1, 'sonnerie de secours');
+    /* plus de reglage : un ancien choix « coupe » est ignore, l'alarme est toujours active */
+    await o.ev('resetPomo(); localStorage.setItem("sk_pomo", JSON.stringify(Object.assign(JSON.parse(localStorage.getItem("sk_pomo")), { v: false })))');
     await o.aller(); await o.attendre('_appDemarre === true', 8000);
-    egal(await o.ev('[poVerr, document.getElementById("po-verr").classList.contains("on")]'), [false, false], 'réglage gardé');
-    await o.ev('poVerrBascule(); resetPomo(); 1');
+    await o.ev('openTool("pomo"); togglePomo(); 1'); await o.attendre('!!poSon', 5000, 'alarme toujours active');
+    await o.ev('resetPomo(); 1');
   });
 
   await test('Pomodoro : « Passer » ne compte rien, une vraie fin compte', async () => {

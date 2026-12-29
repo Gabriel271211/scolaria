@@ -870,6 +870,24 @@ async function testsNavigateur(nav, base) {
       } finally { await fin(); }
     });
 
+    await test('Réinitialiser pendant une lecture du cloud : les données ne reviennent pas', async () => {
+      for (const lecture of ['syncFromCloud()', 'localStorage.setItem("sk__tente", "{}"); scheduleSync(); syncToCloud()']) {
+        const o = await ouvrir({ stockage: ELEVE, cloud: plein() });
+        try {
+          await o.aller(); await pret(o); await auRepos(o);
+          o.cloud = { ...o.cloud, __modif: 6000 };   /* un autre appareil a enregistré */
+          let lit = false;
+          o.opts.lectureCloud = () => { lit = true; return pause(500); };
+          await o.ev(lecture + '; 1');
+          while (!lit) await pause(10);
+          await o.ev('setTimeout(resetDonnees, 0)');
+          await o.attendre('getComputedStyle(document.getElementById("onboarding")).display !== "none"', 10000, 'données revenues (' + lecture + ')');
+          egal(Object.keys(o.cloud).filter(k => k !== '__appareils'), ['__modif'], 'cloud');
+          o.sansErreur();
+        } finally { await o.fermer(); }
+      }
+    });
+
     await test('Autre élève sur le même téléphone : données séparées, modifs non envoyées gardées pour leur propriétaire', async () => {
       const autre = '00000000-0000-4000-8000-0000000000bb';
       const o = await ouvrir({ stockage: { ...ELEVE, sk__proprio: autre, sk_prof: JSON.stringify({ prenom: 'Tom', classe: '6ème' }), sk_dv: JSON.stringify([DV(1, 'PRIVÉ de Tom')]), sk__modif: '9000', sk__envoi: '5' }, cloud: plein() });

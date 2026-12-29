@@ -245,3 +245,5 @@ node tests/run.mjs
 
 Format obligatoire (la piste « téléphone verrouillé » colle du silence devant) :
 `ffmpeg -i son.wav -map_metadata -1 -ar 44100 -ac 1 -c:a libmp3lame -b:a 64k -reservoir 0 -write_xing 0 -id3v2_version 0 sons/fin-focus.mp3`
+
+**Son personnel :** bouton « Changer » de la fenêtre Pomodoro. Le fichier est réduit à 15 s et reste sur le téléphone (cache `scolaria-data`, effacé à la déconnexion et à la réinitialisation). Il n'est jamais envoyé dans le compte.

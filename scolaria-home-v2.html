@@ -948,6 +948,20 @@
       <div><b>Sonner téléphone verrouillé</b><span>Ta musique se met en pause pendant le minuteur</span></div>
       <div class="vc-switch on" id="po-verr"></div>
     </div>
+    <div class="po-son">
+      <div class="po-son-txt"><b>Fin du travail</b><span id="po-son-focus">Fanfare</span></div>
+      <button id="po-ec-focus" onclick="poEcouter('focus')" aria-label="Écouter la sonnerie : fin du travail">▶</button>
+      <button onclick="document.getElementById('po-file-focus').click()">Changer</button>
+      <button id="po-orig-focus" style="display:none" onclick="poPersoRetirer('focus')" aria-label="Remettre la sonnerie d'origine">↺</button>
+      <input type="file" id="po-file-focus" accept="audio/*" style="display:none" onchange="poPersoChoisir('focus', this)">
+    </div>
+    <div class="po-son">
+      <div class="po-son-txt"><b>Fin de la pause</b><span id="po-son-pause">Steel drum</span></div>
+      <button id="po-ec-pause" onclick="poEcouter('pause')" aria-label="Écouter la sonnerie : fin de la pause">▶</button>
+      <button onclick="document.getElementById('po-file-pause').click()">Changer</button>
+      <button id="po-orig-pause" style="display:none" onclick="poPersoRetirer('pause')" aria-label="Remettre la sonnerie d'origine">↺</button>
+      <input type="file" id="po-file-pause" accept="audio/*" style="display:none" onchange="poPersoChoisir('pause', this)">
+    </div>
     <div class="pstats" style="margin-top:16px">
       <div class="pst"><div class="pstn" id="pc">0</div><div class="pstl">Pomodoros</div></div>
       <div class="pst"><div class="pstn" id="pf">0</div><div class="pstl">min focus</div></div>

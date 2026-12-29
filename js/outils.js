@@ -11,7 +11,7 @@ function openTool(name) {
   if (name === 'pomo') {
     document.getElementById('pomo-modal').classList.add('open');
     initPomo();
-    ['focus', 'pause'].forEach(function(n) { poSonCharge(n).catch(function() {}); });   /* pretes avant l'appui sur ▶ */
+    ['focus', 'pause'].forEach(function(n) { poSonCharge(n).then(poPersoMaj).catch(function() {}); });   /* pretes avant l'appui sur ▶ */
     return;
   }
   if (name === 'moy') {
@@ -33,6 +33,7 @@ function openTool(name) {
 }
 
 function closeTool(name) {
+  if (name === 'pomo') poEcouteStop();
   if (name === 'pomo' || name === 'moy') {
     var m = document.getElementById(name + '-modal');
     if (m) m.classList.remove('open');
@@ -98,17 +99,115 @@ function togglePomo() {
 var PO_SONS = { focus: 'sons/fin-focus.mp3', pause: 'sons/fin-pause.mp3' };
 var PO_TRAME = 1152 / 44100;   /* duree d'une trame MP3 (s) */
 var poVerr = true, poSon = null;   /* poSon : { a: Audio, url, reste: secondes de silence } */
-var _poSons = {};   /* sonneries deja telechargees */
+var _poSons = {};   /* sonneries pretes : ArrayBuffer (MP3 de l'app) ou { nom, ulaw } (son choisi par l'eleve) */
 function poSonnerie() { return poW ? 'focus' : 'pause'; }
 function poSonCharge(nom) {
   if (_poSons[nom]) return Promise.resolve(_poSons[nom]);
-  return fetch(PO_SONS[nom]).then(function(r) { if (!r.ok) throw new Error('sonnerie introuvable'); return r.arrayBuffer(); })
-    .then(function(b) { return (_poSons[nom] = b); });
+  return poPersoLire(nom).then(function(perso) { return perso || poSonApp(nom); }).then(function(s) { return (_poSons[nom] = s); });
+}
+function poSonApp(nom) {
+  return fetch(PO_SONS[nom]).then(function(r) { if (!r.ok) throw new Error('sonnerie introuvable'); return r.arrayBuffer(); });
 }
 function poPiste(reste, sonnerie) {
+  if (sonnerie.ulaw) return poPistePerso(reste, sonnerie.ulaw);
   var n = Math.round(reste / PO_TRAME), muet = new Uint8Array(n * 209);   /* trame de silence : en-tete + zeros */
   for (var i = 0; i < n; i++) muet.set([0xFF, 0xFB, 0x52, 0xC0], i * 209);
   return new Blob([muet, sonnerie], { type: 'audio/mpeg' });
+}
+/* ── Sonnerie choisie par l'eleve ──
+   N'importe quel fichier audio du telephone, reduit a 15 s, mono, 16 kHz, « mu-law » (un octet par mesure :
+   la piste de 25 min reste assez legere). Garde dans le cache « scolaria-data » de CE telephone : jamais
+   envoye dans le compte, efface a la deconnexion et a la reinitialisation. */
+var PO_HZ = 16000, PO_PERSO_MAX = 15;
+function poPersoCle(nom) { return new URL('__son-' + nom, location.href).href; }
+async function poPersoLire(nom) {
+  try {
+    var r = await (await caches.open('scolaria-data')).match(poPersoCle(nom));
+    return r ? { nom: decodeURIComponent(r.headers.get('X-Nom') || ''), ulaw: new Uint8Array(await r.arrayBuffer()) } : null;
+  } catch(e) { return null; }
+}
+/* Fichier -> octets mu-law (leve une erreur si ce n'est pas un son lisible) */
+async function poPersoConvertir(file) {
+  var Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  var b = await new Ctx(1, PO_HZ, PO_HZ).decodeAudioData(await file.arrayBuffer());   /* deja ramene a 16 kHz */
+  var pistes = [], max = 0, debut = 0, i, c;
+  for (c = 0; c < b.numberOfChannels; c++) pistes.push(b.getChannelData(c));
+  function val(k) { var x = 0; for (var c = 0; c < pistes.length; c++) x += pistes[c][k]; return x / pistes.length; }
+  while (debut < b.length && Math.abs(val(debut)) < 0.01) debut++;   /* silence du debut */
+  var n = Math.min(b.length - debut, PO_PERSO_MAX * PO_HZ), son = new Float32Array(n), out = new Uint8Array(n);
+  for (i = 0; i < n; i++) { son[i] = val(debut + i); max = Math.max(max, Math.abs(son[i])); }
+  if (max < 0.01) throw new Error('son vide');
+  for (i = 0; i < n; i++) {
+    var v = son[i] * 0.95 / max * Math.min(1, (n - i) / (PO_HZ * 0.5));   /* volume au maximum, fin en fondu */
+    var x = Math.min(32635, Math.round(Math.abs(v) * 32767)) + 132, e = Math.floor(Math.log2(x)) - 7;
+    out[i] = ~((v < 0 ? 128 : 0) | (e << 4) | ((x >> (e + 3)) & 15));
+  }
+  return out;
+}
+/* WAV mu-law : silence (255), puis le son */
+function poPistePerso(reste, son) {
+  var n = Math.round(reste * PO_HZ), total = n + son.length, tete = new ArrayBuffer(44), v = new DataView(tete);
+  function txt(p, s) { for (var i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); }
+  txt(0, 'RIFF'); v.setUint32(4, 36 + total, true); txt(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 7, true); v.setUint16(22, 1, true); v.setUint32(24, PO_HZ, true); v.setUint32(28, PO_HZ, true);
+  v.setUint16(32, 1, true); v.setUint16(34, 8, true); txt(36, 'data'); v.setUint32(40, total, true);
+  return new Blob([tete, new Uint8Array(n).fill(255), son], { type: 'audio/wav' });
+}
+async function poPersoChoisir(nom, inp) {
+  var f = inp.files && inp.files[0];
+  inp.value = '';
+  if (!f) return;
+  if (f.size > 20 * 1024 * 1024) { toast('Fichier trop lourd (20 Mo maximum).', 4000); return; }
+  toast('Préparation du son…');
+  var ulaw;
+  try { ulaw = await poPersoConvertir(f); }
+  catch(e) { toast('Impossible de lire ce fichier : choisis un son (MP3, M4A, WAV…).', 4500); return; }
+  var titre = f.name.replace(/\.[^.]+$/, '').slice(0, 60) || 'Mon son';
+  try {
+    await (await caches.open('scolaria-data')).put(poPersoCle(nom), new Response(ulaw, { headers: { 'X-Nom': encodeURIComponent(titre) } }));
+  } catch(e) { toast('Impossible de garder ce son : la mémoire du téléphone est peut-être pleine.', 4500); return; }
+  _poSons[nom] = { nom: titre, ulaw: ulaw };
+  poPersoFini(nom);
+  toast('Sonnerie enregistrée !');
+}
+async function poPersoRetirer(nom) {
+  try { await (await caches.open('scolaria-data')).delete(poPersoCle(nom)); } catch(e) {}
+  delete _poSons[nom];
+  await poSonCharge(nom).catch(function() {});
+  poPersoFini(nom);
+  toast('Sonnerie d\'origine remise.');
+}
+/* sonnerie changee : lignes a jour, et la piste en cours repart avec le nouveau son */
+function poPersoFini(nom) {
+  poEcouteStop(); poPersoMaj();
+  if (poR && poSonnerie() === nom) poSonLance();
+}
+function poPersoMaj() {
+  ['focus', 'pause'].forEach(function(nom) {
+    var s = _poSons[nom], perso = !!(s && s.ulaw);
+    document.getElementById('po-son-' + nom).textContent = perso ? s.nom : (nom === 'focus' ? 'Fanfare' : 'Steel drum');
+    document.getElementById('po-orig-' + nom).style.display = perso ? '' : 'none';
+  });
+}
+/* bouton ▶ : ecouter / arreter */
+var poEcoute = null;   /* { nom, a, url } */
+function poEcouteStop() {
+  var e = poEcoute; poEcoute = null;
+  if (!e) return;
+  e.a.pause(); URL.revokeObjectURL(e.url);
+  document.getElementById('po-ec-' + e.nom).textContent = '▶';
+}
+async function poEcouter(nom) {
+  var meme = poEcoute && poEcoute.nom === nom;
+  poEcouteStop();
+  if (meme) return;
+  try {
+    var url = URL.createObjectURL(poPiste(0, await poSonCharge(nom))), e = { nom: nom, a: new Audio(url), url: url };
+    poEcoute = e;
+    document.getElementById('po-ec-' + nom).textContent = '⏹';
+    e.a.onended = function() { if (poEcoute === e) poEcouteStop(); };
+    await e.a.play();
+  } catch(err) { if (!poEcoute || poEcoute.nom === nom) { poEcouteStop(); if (err.name !== 'AbortError') toast('Impossible de lire ce son.'); } }
 }
 function poSonStop() {
   var s = poSon; poSon = null;
@@ -211,7 +310,8 @@ function poCompteurs() {
 var poAlerte = null;
 function pomoAlert() {
   try { if (navigator.vibrate) navigator.vibrate([350, 120, 350, 120, 450]); } catch(e) {}
-  poAlerte = new Audio(PO_SONS[poSonnerie()]);
+  var son = _poSons[poSonnerie()];
+  poAlerte = new Audio(son && son.ulaw ? URL.createObjectURL(poPiste(0, son)) : PO_SONS[poSonnerie()]);
   poAlerte.play().catch(function() {});
 }
 

@@ -250,6 +250,7 @@ async function _syncEnvoyer() {
     if (!reset && (version === undefined || essai > 0 || localStorage.getItem('sk__tente'))) {
       var lu = await _cloudLire(uid);
       if (!_syncPret(uid)) return false;
+      if (localStorage.getItem('sk__reset')) continue;   /* reinitialise pendant la lecture : ne rien remettre */
       if (lu) _syncFusionner(lu);
       version = lu ? lu.version : false;
     }
@@ -284,6 +285,8 @@ function syncFromCloud() {
       if (!localStorage.getItem('sk__reset')) {
         var lu = await _cloudLire(uid);
         if (!_syncPret(uid)) return { ok: false, recu: false };
+        /* « Reinitialiser » pendant cette lecture : ce qui a ete lu ne doit pas revenir (l'envoi suit) */
+        if (localStorage.getItem('sk__reset')) return { ok: false, recu: false };
         /* deja a jour (rien de nouveau dans le cloud) : on ne reecrit rien */
         if (lu && lu.version && lu.version === _syncNum('sk__envoi')) { if (!localStorage.getItem('sk__base')) _syncNoterBase(lu.data, lu.version); }
         else if (lu) recu = _syncFusionner(lu).length > 0;

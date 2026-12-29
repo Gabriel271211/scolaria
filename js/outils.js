@@ -11,6 +11,7 @@ function openTool(name) {
   if (name === 'pomo') {
     document.getElementById('pomo-modal').classList.add('open');
     initPomo();
+    setTimeout(function() { poCarillon(PO_HZ); }, 300);   /* prete avant l'appui sur ▶ */
     return;
   }
   if (name === 'moy') {
@@ -92,28 +93,51 @@ function togglePomo() {
    Un son deja en lecture, lui, continue (comme un lecteur de musique) : on joue donc UNE piste faite
    de silence jusqu'a la fin de la phase, puis du carillon. Elle prend la place de la musique d'une
    autre app : reglage #po-verr (poVerr), garde dans sk_pomo. */
-var PO_HZ = 8000, PO_CARILLON = 2.6;
+var PO_HZ = 12000, PO_CARILLON = 7.5;
 var poVerr = true, poSon = null;   /* poSon : { a: Audio, url, reste: secondes de silence } */
-function poPiste(reste) {
-  var n = Math.round(reste * PO_HZ), total = n + Math.round(PO_CARILLON * PO_HZ);
-  var buf = new ArrayBuffer(44 + total), v = new DataView(buf), son = new Uint8Array(buf, 44).fill(128);
-  function txt(p, s) { for (var i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); }
-  /* en-tete WAV : mono, 8 bits */
-  txt(0, 'RIFF'); v.setUint32(4, 36 + total, true); txt(8, 'WAVEfmt '); v.setUint32(16, 16, true);
-  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, PO_HZ, true); v.setUint32(28, PO_HZ, true);
-  v.setUint16(32, 1, true); v.setUint16(34, 8, true); txt(36, 'data'); v.setUint32(40, total, true);
-  /* meme carillon que pomoAlert */
-  for (var rep = 0; rep < 2; rep++) [880, 1108, 1318, 1760].forEach(function(f, i) {
-    var d = n + Math.round((rep * 0.95 + i * 0.2) * PO_HZ), l = Math.round(0.32 * PO_HZ);
-    for (var k = 0; k < l; k++) {
-      var t = k / PO_HZ, ph = (t * f) % 1, tri = 4 * Math.abs(ph - 0.5) - 1;
-      son[d + k] = Math.max(0, Math.min(255, son[d + k] + Math.round(tri * 110 * Math.min(1, t / 0.02) * Math.exp(-t * 9))));
-    }
+/* La sonnerie : une petite melodie de cloches douces, jouee deux fois (la 2e plus riche).
+   Chaque note = [debut en s, frequence, force]. Valeurs entre -1 et 1. */
+var _poCarillon = null;   /* calculee une seule fois */
+function poCarillon(hz) {
+  if (_poCarillon) return _poCarillon;
+  var son = new Float32Array(Math.round(PO_CARILLON * hz)), max = 0, i;
+  var notes = [[0, 784, .8], [.22, 1046.5, .85], [.44, 1318.5, .9], [.66, 1568, 1], [1.1, 1318.5, .8], [1.32, 1568, 1]];
+  notes = notes.concat(notes.map(function(n) { return [n[0] + 2.7, n[1], n[2]]; }),
+    [[2.7, 523.25, .7], [3.36, 659.25, .6], [4.68, 1046.5, .9], [4.68, 784, .7], [4.68, 2093, .5]]);
+  /* harmoniques d'une cloche : [rapport, force, vitesse d'extinction] */
+  var cloche = [[1, 1, 2.2], [2, .45, 3.5], [3, .2, 6], [4.16, .1, 11]];
+  notes.forEach(function(n) {
+    var d = Math.round(n[0] * hz);
+    cloche.forEach(function(c) {
+      var w = 2 * Math.PI * n[1] * c[0] / hz;
+      if (w > 2.6) return;   /* trop aigu pour cette qualite */
+      for (var k = 0, fin = Math.min(son.length - d, Math.round(6.5 / c[2] * hz)); k < fin; k++) {   /* ensuite : inaudible */
+        var t = k / hz;
+        son[d + k] += n[2] * c[1] * Math.min(1, t / .004) * Math.exp(-t * c[2]) * Math.sin(w * k);
+      }
+    });
   });
-  return new Blob([buf], { type: 'audio/wav' });
+  for (i = 0; i < son.length; i++) { son[i] = Math.tanh(son[i] * .45); max = Math.max(max, Math.abs(son[i])); }
+  for (i = 0; i < son.length; i++) son[i] *= .95 / max * Math.min(1, (son.length - i) / (hz * .8));   /* fin en fondu */
+  return (_poCarillon = son);
+}
+function poPiste(reste) {
+  var son = poCarillon(PO_HZ), n = Math.round(reste * PO_HZ), total = n + son.length;
+  var tete = new ArrayBuffer(44), v = new DataView(tete), fin = new Uint8Array(son.length);
+  function txt(p, s) { for (var i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); }
+  /* WAV mono « mu-law » : un octet par mesure (leger) mais bien plus net que du 8 bits simple */
+  txt(0, 'RIFF'); v.setUint32(4, 36 + total, true); txt(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 7, true); v.setUint16(22, 1, true); v.setUint32(24, PO_HZ, true); v.setUint32(28, PO_HZ, true);
+  v.setUint16(32, 1, true); v.setUint16(34, 8, true); txt(36, 'data'); v.setUint32(40, total, true);
+  for (var i = 0; i < son.length; i++) {
+    var x = Math.min(32635, Math.round(Math.abs(son[i]) * 32767)) + 132, e = Math.floor(Math.log2(x)) - 7;
+    fin[i] = ~((son[i] < 0 ? 128 : 0) | (e << 4) | ((x >> (e + 3)) & 15));
+  }
+  return new Blob([tete, new Uint8Array(n).fill(255), fin], { type: 'audio/wav' });   /* 255 = silence */
 }
 function poSonStop() {
   var s = poSon; poSon = null;
+  if (poAlerte) { try { poAlerte.close(); } catch(e) {} poAlerte = null; }
   if (!s) return;
   s.a.onended = null; s.a.pause(); s.a.removeAttribute('src'); s.a.load();
   URL.revokeObjectURL(s.url);
@@ -203,38 +227,27 @@ function poCompteurs() {
   document.getElementById('pf').textContent = Math.floor(poF/60);
 }
 
+/* Sonnerie dans l'app ouverte (quand la piste n'a pas joue) */
+var poAlerte = null;
 function pomoAlert() {
-  try { if (navigator.vibrate) navigator.vibrate([350, 120, 350, 120, 350, 120, 450]); } catch(e) {}
+  try { if (navigator.vibrate) navigator.vibrate([350, 120, 350, 120, 450]); } catch(e) {}
   try {
     var Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
-    var ac = new Ctx();
+    var ac = new Ctx(), son = poCarillon(PO_HZ), b = ac.createBuffer(1, son.length, PO_HZ), src = ac.createBufferSource();
     if (ac.state === 'suspended') { try { ac.resume(); } catch(e) {} }
-    var master = ac.createGain();
-    master.gain.value = 0.9;
-    master.connect(ac.destination);
-    // Carillon ascendant joué 2 fois pour bien se faire entendre
-    var notes = [880, 1108, 1318, 1760];
-    for (var rep = 0; rep < 2; rep++) {
-      notes.forEach(function(freq, i) {
-        var o = ac.createOscillator(), g = ac.createGain();
-        o.type = 'triangle'; o.frequency.value = freq;
-        o.connect(g); g.connect(master);
-        var t = ac.currentTime + rep * 0.95 + i * 0.2;
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.exponentialRampToValueAtTime(0.6, t + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
-        o.start(t); o.stop(t + 0.34);
-      });
-    }
-    setTimeout(function(){ try { ac.close(); } catch(e) {} }, 2500);
+    b.getChannelData(0).set(son);
+    src.buffer = b; src.connect(ac.destination);
+    src.onended = function() { if (poAlerte === ac) poAlerte = null; try { ac.close(); } catch(e) {} };
+    src.start(); poAlerte = ac;
   } catch(e) {}
 }
 
 /* fin d'une phase. passe : bouton « Passer » (le Pomodoro ne compte pas) ; muet : sans alarme */
 function poEnd(passe, muet) {
   clearInterval(poI); poR = false;
-  if (poSonSonne()) { try { navigator.vibrate([350, 120, 350, 120, 450]); } catch(e) {} }   /* la piste sonne deja */
+  if (passe) poSonStop();   /* « Passer » : rien a signaler, l'eleve est devant l'ecran */
+  else if (poSonSonne()) { try { navigator.vibrate([350, 120, 350, 120, 450]); } catch(e) {} }   /* la piste sonne deja */
   else { poSonStop(); if (!muet) pomoAlert(); }
   document.getElementById('ppbtn').textContent = '▶';
   if (poW) {

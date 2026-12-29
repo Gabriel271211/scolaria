@@ -1651,9 +1651,9 @@ async function testsNavigateur(nav, base) {
 
   await test('Pomodoro : la piste audio sonne à l\'heure même si la page est gelée (téléphone verrouillé)', async () => {
     /* son de la piste : silence complet, puis carillon pile a la fin */
-    egal(await o.ev(`(async () => { var ac = new OfflineAudioContext(1, 8000, 8000), b = await ac.decodeAudioData(await poPiste(1500).arrayBuffer()), d = b.getChannelData(0);
+    egal(await o.ev(`(async () => { var ac = new OfflineAudioContext(1, 12000, 12000), b = await ac.decodeAudioData(await poPiste(1500).arrayBuffer()), d = b.getChannelData(0);
       var i = 0, max = 0; while (i < d.length && Math.abs(d[i]) < 0.02) i++; for (var k = i; k < d.length; k++) max = Math.max(max, Math.abs(d[k]));
-      return [Math.abs(i / b.sampleRate - 1500) < 0.1, max > 0.5, Math.round(b.duration)]; })()`), [true, true, 1503], 'silence de 25 min puis carillon');
+      return [Math.abs(i / b.sampleRate - 1500) < 0.1, max > 0.5, Math.round(b.duration)]; })()`), [true, true, 1508], 'silence de 25 min puis carillon');
     await o.ev('openTool("pomo"); resetPomo(); window._al = 0; pomoAlert = function() { _al++; }; togglePomo(); 1');
     await o.attendre('poSon && !poSon.a.paused && poSon.a.currentTime > 0', 5000, 'la piste ne se lance pas');
     egal(await o.ev('[Math.round(poSon.reste), navigator.mediaSession.metadata.title]'), [1500, 'Pomodoro : focus']);
@@ -1661,8 +1661,9 @@ async function testsNavigateur(nav, base) {
     egal(await o.ev('togglePomo(); [poSon, poR]'), [null, false], 'pause : plus de son');
     /* page gelee : aucun minuteur JavaScript, la piste va seule au bout */
     await o.ev('poS = 2; togglePomo(); clearInterval(poI); 1');
-    await o.attendre('poSon && poSon.a.ended', 9000, 'la piste ne va pas au bout sans JavaScript');
+    await o.attendre('poSon && poSon.a.ended', 14000, 'la piste ne va pas au bout sans JavaScript');
     egal(await o.ev('var c = poC; poTick(); [poC - c, _al, poW]'), [1, 0, false], 'au déverrouillage : compté, sans sonner deux fois');
+    egal(await o.ev('resetPomo(); togglePomo(); poSkip(); [poSon, _al]'), [null, 0], '« Passer » : pas de sonnerie');
     /* reglage coupe : aucun son en fond, l'app sonne elle-meme, et le choix est garde */
     await o.ev('resetPomo(); poVerrBascule(); togglePomo(); 1');
     egal(await o.ev('var s = poSon; poFin = Date.now(); poTick(); [s, _al]'), [null, 1], 'réglage coupé');

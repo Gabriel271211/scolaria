@@ -1650,15 +1650,15 @@ async function testsNavigateur(nav, base) {
   });
 
   await test('Pomodoro : la piste audio sonne à l\'heure même si la page est gelée (téléphone verrouillé)', async () => {
-    /* piste de chaque phase : silence complet, puis SA sonnerie pile a la fin, de bout en bout */
+    /* piste de chaque phase : silence complet, puis la fanfare pile a la fin, de bout en bout */
     egal(await o.ev(`(async () => { var ac = new OfflineAudioContext(1, 44100, 44100), out = [];
-      for (var nom of ['focus', 'pause']) {
-        var son = await poSonCharge(nom), seul = (await ac.decodeAudioData(son.slice(0))).duration;
-        var b = await ac.decodeAudioData(await poPiste(nom === 'focus' ? 1500 : 300, son).arrayBuffer()), d = b.getChannelData(0), t = nom === 'focus' ? 1500 : 300;
+      for (var t of [1500, 300]) {
+        var son = await poSonCharge(), seul = (await ac.decodeAudioData(son.slice(0))).duration;
+        var b = await ac.decodeAudioData(await poPiste(t, son).arrayBuffer()), d = b.getChannelData(0);
         var i = 0, max = 0; while (i < d.length && Math.abs(d[i]) < 0.02) i++; for (var k = i; k < d.length; k++) max = Math.max(max, Math.abs(d[k]));
         out.push(Math.abs(i / b.sampleRate - t) < 0.4, max > 0.5, Math.abs(b.duration - t - seul) < 0.2, seul > 4 && seul < 8);
       }
-      return out.concat(PO_SONS.focus !== PO_SONS.pause); })()`), [true, true, true, true, true, true, true, true, true], 'silence puis sonnerie');
+      return out; })()`), [true, true, true, true, true, true, true, true], 'silence puis sonnerie');
     await o.ev('openTool("pomo"); resetPomo(); window._al = 0; pomoAlert = function() { _al++; }; togglePomo(); 1');
     await o.attendre('poSon && !poSon.a.paused && poSon.a.currentTime > 0', 5000, 'la piste ne se lance pas');
     egal(await o.ev('[Math.round(poSon.reste), navigator.mediaSession.metadata.title]'), [1500, 'Pomodoro : focus']);
@@ -1669,49 +1669,13 @@ async function testsNavigateur(nav, base) {
     await o.attendre('poSon && poSon.a.ended', 14000, 'la piste ne va pas au bout sans JavaScript');
     egal(await o.ev('var c = poC; poTick(); [poC - c, _al, poW]'), [1, 0, false], 'au déverrouillage : compté, sans sonner deux fois');
     egal(await o.ev('resetPomo(); togglePomo(); poSkip(); [poSon, _al]'), [null, 0], '« Passer » : pas de sonnerie');
-    egal(await o.ev('togglePomo(); var n = [navigator.mediaSession.metadata.title, poSonnerie()]; togglePomo(); n'), ['Pomodoro : pause', 'pause'], 'la pause a sa propre sonnerie');
+    egal(await o.ev('togglePomo(); var n = [navigator.mediaSession.metadata.title, !!poSon]; togglePomo(); n'), ['Pomodoro : pause', true], 'la pause a aussi sa piste');
     /* reglage coupe : aucun son en fond, l'app sonne elle-meme, et le choix est garde */
     await o.ev('resetPomo(); poVerrBascule(); togglePomo(); 1');
     egal(await o.ev('var s = poSon; poFin = Date.now(); poTick(); [s, _al]'), [null, 1], 'réglage coupé');
     await o.aller(); await o.attendre('_appDemarre === true', 8000);
     egal(await o.ev('[poVerr, document.getElementById("po-verr").classList.contains("on")]'), [false, false], 'réglage gardé');
     await o.ev('poVerrBascule(); resetPomo(); 1');
-  });
-
-  await test('Pomodoro : sonnerie choisie sur le téléphone (gardée, jouée à la fin, jamais envoyée, remise à zéro)', async () => {
-    const envois = o.envois.length;
-    await o.ev(`openTool('pomo'); resetPomo(); window._choisir = function(nom, fichier) { return poPersoChoisir(nom, { files: [fichier], value: 'x' }); };
-      /* WAV stereo 44,1 kHz de 20 s : 0,5 s de silence puis un son faible a 440 Hz */
-      window._wav = (function() { var hz = 44100, n = hz * 20, v = new DataView(new ArrayBuffer(44 + n * 4)), t = function(p, s) { for (var i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); };
-        t(0, 'RIFF'); v.setUint32(4, 36 + n * 4, true); t(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true); v.setUint32(24, hz, true); v.setUint32(28, hz * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); t(36, 'data'); v.setUint32(40, n * 4, true);
-        for (var i = hz / 2; i < n; i++) { var x = Math.round(6000 * Math.sin(2 * Math.PI * 440 * i / hz)); v.setInt16(44 + i * 4, x, true); v.setInt16(46 + i * 4, x, true); }
-        return v.buffer; })(); 1`);
-    await o.ev('_choisir("pause", new File([_wav], "Ma <b>sonnerie</b>.wav", { type: "audio/wav" }))');
-    egal(await o.ev('[document.getElementById("po-son-pause").textContent, document.getElementById("po-son-focus").textContent, document.getElementById("po-orig-pause").style.display]'), ['Ma <b>sonnerie</b>', 'Fanfare', ''], 'nom affiché, échappé');
-    /* depuis le Pomodoro, le raccourci mene a la carte du Profil */
-    egal(await o.ev('document.getElementById("po-lien-sub").textContent'), 'Fanfare · Ma <b>sonnerie</b>', 'raccourci');
-    await o.capture('pomodoro-raccourci');
-    await o.ev('document.querySelector(".po-lien").click()'); await pause(3200);
-    egal(await o.ev('var c = document.getElementById("prof-sons").getBoundingClientRect(); [document.querySelector(".sec.active").id, document.getElementById("pomo-modal").classList.contains("open"), c.top >= 0 && c.bottom <= innerHeight, document.querySelector(".nav-btn.active").getAttribute("onclick").includes("s-profil")]'), ['s-profil', false, true, true], 'raccourci vers le Profil');
-    await o.capture('profil-sonneries');
-    /* mauvais fichier : refuse, l'ancien son reste */
-    await o.ev('_choisir("pause", new File(["pas un son"], "photo.jpg"))');
-    egal(await o.ev('_poSons.pause.nom'), 'Ma <b>sonnerie</b>', 'mauvais fichier');
-    await o.aller(); await o.attendre('_appDemarre === true', 8000);
-    await o.ev('goSec("s-profil")'); await o.attendre('_poSons.pause && _poSons.pause.ulaw', 5000, 'son perdu après rechargement');
-    await o.attendre('document.getElementById("po-son-pause").textContent === "Ma <b>sonnerie</b>"', 2000, 'nom perdu après rechargement');
-    egal(await o.ev(`(async () => { var b = await new OfflineAudioContext(1, 16000, 16000).decodeAudioData(await poPiste(300, _poSons.pause).arrayBuffer()), d = b.getChannelData(0);
-      var i = 0, max = 0, z = 0; while (Math.abs(d[i]) < 0.02) i++; for (var k = i; k < i + 16000; k++) { max = Math.max(max, Math.abs(d[k])); if (d[k - 1] < 0 && d[k] >= 0) z++; }
-      return [Math.abs(i / 16000 - 300) < 0.05, Math.round(b.duration), max > 0.9, Math.abs(z - 440) < 3]; })()`), [true, 315, true, true], 'silence, puis 15 s du son, à plein volume et à la bonne hauteur');
-    await o.ev('poEcouter("pause")'); await o.attendre('poEcoute && poEcoute.a.currentTime > 0', 5000, 'écoute');
-    egal(await o.ev('var b = document.getElementById("po-ec-pause"), a = b.classList.contains("joue"); goSec("s-home"); [a, poEcoute, b.classList.contains("joue")]'), [true, null, false], 'quitter le Profil coupe l\'écoute');
-    /* la fin de la pause joue bien ce son */
-    await o.ev('openTool("pomo"); resetPomo(); poSkip(); poS = 2; togglePomo(); 1');
-    await o.attendre('poSon && poSon.a.currentTime > 2.5', 9000, 'la piste ne joue pas le son choisi');
-    egal(await o.ev('Math.round(poSon.a.duration)'), 17);
-    await o.ev('resetPomo(); poPersoRetirer("pause")');
-    egal(await o.ev('[document.getElementById("po-son-pause").textContent, !!_poSons.pause.ulaw]'), ['Steel drum', false], 'sonnerie d\'origine');
-    vrai(!JSON.stringify(o.envois.slice(envois)).includes('sonnerie'), 'le son ne doit pas partir dans le compte');
   });
 
   await test('Pomodoro : « Passer » ne compte rien, une vraie fin compte', async () => {

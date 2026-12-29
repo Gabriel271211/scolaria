@@ -1482,33 +1482,11 @@ body.clavier .mascot-wrap { display: none; }
 .pst{background:var(--bg);border:1px solid var(--bord);border-radius:12px;padding:12px 8px;text-align:center}
 .pstn{font-size:22px;font-weight:800;color:var(--accent);line-height:1}
 .pstl{font-size:10px;color:var(--mu);margin-top:4px;font-weight:700;text-transform:uppercase;letter-spacing:.4px}
-.pbtn svg,.po-ec svg{width:22px;height:22px;fill:currentColor}
+.pbtn svg{width:22px;height:22px;fill:currentColor}
 .pp svg{width:28px;height:28px}
 .pbtn .ic-trait{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .ic-pause,.joue .ic-play{display:none}
 .joue .ic-pause{display:block}
-/* raccourci vers les sonneries (fenetre Pomodoro) */
-.po-lien{display:flex;align-items:center;gap:12px;width:100%;margin-top:14px;padding:10px 14px;border:1.5px solid var(--bord);border-radius:14px;background:none;color:var(--tx);font-family:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.po-lien:active{background:var(--bg)}
-.po-lien svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
-.po-lien-ic{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;background:var(--accent-l);color:var(--accent);flex-shrink:0}
-.po-lien-txt{flex:1;min-width:0}
-.po-lien-txt b{display:block;font-size:14px}
-.po-lien-txt span{display:block;font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.po-lien .po-lien-chev{color:var(--mu)}
-/* carte « Sonneries » du Profil */
-.po-son{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--bord)}
-.po-son:first-of-type{padding-top:0}
-.po-son button{font-family:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.po-ec{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border:none;border-radius:50%;background:var(--accent-l);color:var(--accent);flex-shrink:0;transition:background .15s,color .15s}
-.po-ec.joue{background:var(--accent-f);color:#fff}
-.po-son-txt{flex:1;min-width:0}
-.po-son-txt b{display:block;font-size:14px;color:var(--tx)}
-.po-son-txt span{display:block;font-size:12px;color:var(--mu);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.po-orig{min-height:40px;padding:0;border:none;background:none;color:var(--accent);font-size:12px;font-weight:600;text-align:left}
-.po-chg{height:40px;padding:0 14px;border:1.5px solid var(--bord);border-radius:99px;background:none;color:var(--tx);font-size:13px;font-weight:700;flex-shrink:0}
-.po-chg:active{background:var(--bg)}
-.po-verr-row{cursor:pointer;gap:12px;padding-top:14px}
 .pomo-quote{font-size:12px;color:var(--mu);text-align:center;margin-top:8px;font-style:italic;transition:opacity .3s;min-height:18px}
 /* CALCULATRICE */
 .calc-screen{background:var(--bg);border:1.5px solid var(--bord);border-radius:14px;padding:14px;text-align:right;margin-bottom:10px}

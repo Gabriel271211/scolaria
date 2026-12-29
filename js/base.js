@@ -41,7 +41,6 @@ function goSec(id, btn) {
   document.getElementById(id).classList.add('active');
   if (btn) btn.classList.add('active');
   if (id === 's-home') updateHomeStats();
-  if (id === 's-profil') poSonsPrets(); else poEcouteStop();   /* sonneries du Pomodoro : noms a jour / fin de l'ecoute */
   if (id === 's-revisions') renderRevDecks();   /* cartes a revoir aujourd'hui */
 }
 

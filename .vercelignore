@@ -1,3 +1,6 @@
 archive/
 tests/
 .github/
+.claude/
+supabase/
+*.md

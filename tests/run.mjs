@@ -130,6 +130,22 @@ async function testsCode() {
     }
   });
 
+  await test('Fichiers internes hors ligne (.vercelignore) : notes, code serveur, tests', () => {
+    const l = lire('.vercelignore').split('\n').map(x => x.trim());
+    egal(['archive/', 'tests/', '.github/', '.claude/', 'supabase/', '*.md'].filter(x => !l.includes(x)), [], 'absents de .vercelignore');
+  });
+
+  await test('CSP de vercel.json : tous les sites chargés par l\'app sont autorisés (page ET service worker)', () => {
+    const csp = Object.fromEntries(ENTETES['Content-Security-Policy'].split(';').map(d => { const [n, ...v] = d.trim().split(/\s+/); return [n, v]; }));
+    const sites = new Set();
+    for (const f of HTMLS) for (const m of lire(f).matchAll(/<(?:link|script)\b[^>]*?(?:href|src)="(https:\/\/[^\/"]+)/g)) sites.add(m[1]);
+    for (const m of toutLeJs().matchAll(/https:\/\/[a-z]+\.supabase\.co/g)) sites.add(m[0]);
+    vrai(sites.size >= 4, 'sites trouvés : ' + [...sites].join(', '));
+    egal([...sites].filter(s => !csp['connect-src'].includes(s)), [], 'absents de connect-src (sw.js les télécharge aussi)');
+    egal(csp['object-src'], ["'none'"]);
+    vrai(!csp['script-src'].includes('*') && !csp['script-src'].includes("'unsafe-eval'"), 'script-src trop large');
+  });
+
   await test('Même version de supabase-js partout (app, reset-password, sw.js)', () => {
     const v = ['scolaria-home-v2.html', 'reset-password.html', 'sw.js'].map(f => ((lire(f).match(/supabase-js@([\d.]+)/) || [])[1] || 'absente'));
     vrai(v.every(x => x === v[0] && x !== 'absente'), 'versions trouvées : ' + v.join(', '));
@@ -334,6 +350,9 @@ async function chargerLibSupabase() {
   LIB_SUPABASE = { url, corps: fs.readFileSync(f) };
 }
 
+/* Memes en-tetes de securite qu'en ligne (dont la CSP) : ce qu'elle bloquerait chez les eleves casse aussi les tests */
+const ENTETES = Object.fromEntries(JSON.parse(lire('vercel.json')).headers.find(h => h.source === '/(.*)').headers.map(h => [h.key, h.value]));
+
 function serveurLocal() {
   const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
     '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webp': 'image/webp' };
@@ -343,7 +362,7 @@ function serveurLocal() {
       if (p === '/') p = '/' + APP;   /* comme la reecriture de vercel.json */
       const f = path.join(ROOT, p);
       if (!f.startsWith(ROOT) || EXCLUS.test(p.slice(1)) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { rep.writeHead(404); rep.end('introuvable'); return; }
-      rep.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      rep.writeHead(200, { ...ENTETES, 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
       fs.createReadStream(f).pipe(rep);
     });
     s.listen(0, '127.0.0.1', () => res(s));
@@ -373,7 +392,7 @@ class Onglet {
   s(m, p) { return this.cdp.send(m, p, this.sessionId); }
   async _init() {
     this.stop = this.cdp.on((m, p, sid) => { if (sid === this.sessionId) this._evt(m, p); });
-    for (const m of ['Page.enable', 'Runtime.enable', 'Network.enable']) await this.s(m);
+    for (const m of ['Page.enable', 'Runtime.enable', 'Network.enable', 'Log.enable']) await this.s(m);
     /* le service worker est teste a part (voir testsServiceWorker) */
     await this.s('Network.setBypassServiceWorker', { bypass: true });
     await this.s('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
@@ -395,6 +414,7 @@ class Onglet {
     }
     if (m === 'Runtime.consoleAPICalled' && (p.type === 'error' || p.type === 'assert'))
       this.erreurs.push('console.error : ' + p.args.map(a => a.value !== undefined ? a.value : a.description).join(' '));
+    if (m === 'Log.entryAdded' && /Content Security Policy/i.test(p.entry.text)) this.erreurs.push('bloqué par la CSP de vercel.json : ' + p.entry.text.slice(0, 200));
     if (m === 'Page.javascriptDialogOpening') { this.dialogues.push(p.message); this.s('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); }
     if (m === 'Page.loadEventFired' && this._charge) { this._charge(); this._charge = null; }
   }

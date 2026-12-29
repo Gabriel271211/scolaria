@@ -76,7 +76,7 @@ function navFermerHaut() {
   var vc = document.getElementById('vc-modal');
   if (vc && vc.classList.contains('open')) {
     var vb = document.getElementById('vc-back');
-    if (vb && vb.style.display !== 'none') vcShowList(); else closeVeilleControle();
+    if (vb && vb.style.display !== 'none') vcRetour(); else closeVeilleControle();
     return true;
   }
   var fermer = { 'vq-modal': closeVocalQuiz, 'interro-ai-modal': closeInterroAI, 'scan-modal': closeScanCours,
@@ -120,6 +120,7 @@ if (window.visualViewport) {
 function onVVResize() {
   const bar = document.getElementById('chat-bar');
   if (!bar) return;
+  if (window.visualViewport.scale > 1.01) return;   /* zoom a deux doigts : ce n'est pas le clavier */
   const offset = window.innerHeight - window.visualViewport.offsetTop - window.visualViewport.height;
   bar.style.transform = 'translateY(-' + Math.max(0, offset) + 'px)';
 }

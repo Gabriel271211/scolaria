@@ -563,7 +563,7 @@ function renderVQCard() {
       '<div class="vq-feedback" id="vq-feedback" style="display:none"></div>' +
       '<div style="display:flex;gap:10px;margin-top:12px">' +
         '<button id="vq-pass-btn" onclick="vqPasser()" style="flex:1;background:var(--card);color:var(--tx);border:1.5px solid var(--bord);border-radius:12px;padding:13px;font-size:14px;font-weight:700;cursor:pointer;font-family:var(--fb)">Passer</button>' +
-        '<button id="vq-send-btn" onclick="vqSendAnswer()" style="flex:1;background:var(--accent);color:#fff;border:none;border-radius:12px;padding:13px;font-size:14px;font-weight:700;cursor:pointer;font-family:var(--fb)">Envoyer</button>' +
+        '<button id="vq-send-btn" onclick="vqSendAnswer()" style="flex:1;background:var(--accent-f);color:#fff;border:none;border-radius:12px;padding:13px;font-size:14px;font-weight:700;cursor:pointer;font-family:var(--fb)">Envoyer</button>' +
         '<button id="vq-next-btn" onclick="vqNext()" style="display:none;flex:1;background:var(--success);color:#fff;border:none;border-radius:12px;padding:13px;font-size:14px;font-weight:700;cursor:pointer;font-family:var(--fb)">Suivant →</button>' +
       '</div>' +
     '</div>';

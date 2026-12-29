@@ -854,7 +854,7 @@ function chatCarte(el, c) {
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--mu)" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>' +
     '</div>' +
     '<div style="display:flex;gap:8px;margin-top:8px">' +
-      '<button onclick="chatCarteOuvrir(this)" style="flex:1;padding:11px;border:none;border-radius:12px;background:var(--accent);color:#fff;font-size:13px;font-weight:800;font-family:var(--fb);cursor:pointer">Voir</button>' +
+      '<button onclick="chatCarteOuvrir(this)" style="flex:1;padding:11px;border:none;border-radius:12px;background:var(--accent-f);color:#fff;font-size:13px;font-weight:800;font-family:var(--fb);cursor:pointer">Voir</button>' +
       '<button class="chat-carte-fav" onclick="chatCarteFav(this)" aria-label="Favori" style="width:44px;height:44px;border-radius:12px;border:1.5px solid var(--bord);background:var(--bg);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;-webkit-tap-highlight-color:transparent">' +
         '<svg viewBox="0 0 24 24" width="18" height="18" fill="' + (fav ? '#f59e0b' : 'none') + '" stroke="' + (fav ? '#f59e0b' : 'var(--mu)') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' +
       '</button>' +

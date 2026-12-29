@@ -200,6 +200,7 @@ function buildDvCard(d, urgColor) {
       <div class="dvi">
         <div class="dvm-m">${esc(d.mat)}</div>
         <div class="dvm-d">${esc(d.desc)}</div>
+        <button class="dv-modif" onclick="event.stopPropagation();openMo(${+d.id})">Modifier</button>
       </div>
       <div class="dvr">
         <button class="dv-btn dv-tm" onclick="event.stopPropagation();openTm(${+d.id})" title="Minuteur" aria-label="Minuteur">
@@ -362,9 +363,13 @@ function dvAiHelpOne(id) {
 
 /* ── MODAL DEVOIR ──
    Vraie date (selecteur du telephone + raccourcis) ; l'urgence est deduite de la date */
-var _moDue = '';
-function openMo() {
-  _moDue = vcYmd(vcAddDays(new Date(), 1));
+var _moDue = '', _moId = null;   /* _moId : devoir en cours de modification (null = nouveau) */
+function openMo(id) {
+  var d = id ? devoirs.find(function(x) { return x.id === id; }) : null;
+  _moId = d ? d.id : null;
+  _moDue = d ? (d.due || '') : vcYmd(vcAddDays(new Date(), 1));
+  document.getElementById('mo-ttl').textContent = d ? 'Modifier le devoir' : 'Ajouter un devoir';
+  document.getElementById('mo-ok').textContent = d ? 'Enregistrer' : 'Ajouter';
   document.getElementById('moc').innerHTML = `
     <div class="mof"><label>Matière</label><select id="mo-mat">
       <option>Maths</option><option>Français</option><option>Histoire-Géo</option>
@@ -372,14 +377,21 @@ function openMo() {
       <option>Espagnol</option><option>Allemand</option><option>Technologie</option><option>Arts plastiques</option>
       <option>Musique</option><option>EPS</option><option>SES</option><option>NSI</option><option>Philosophie</option><option>Autre</option>
     </select></div>
-    <div class="mof"><label>Description</label><input type="text" id="mo-desc" maxlength="200" placeholder="ex : Exercices p.42-43"></div>
+    <div class="mof"><label>Description</label><textarea id="mo-desc" rows="2" maxlength="1000" placeholder="ex : Exercices p.42-43" oninput="this.style.borderColor=''"></textarea></div>
     <div class="mof"><label>À rendre le</label>
       <div class="vc-chips" id="mo-chips"></div>
       <input type="date" id="mo-date" value="${_moDue}" onchange="moSetDue(this.value)">
     </div>`;
+  if (d) {
+    var sel = document.getElementById('mo-mat');
+    /* matiere lue sur une photo : pas forcement dans la liste */
+    if (!Array.from(sel.options).some(function(o) { return o.value === d.mat; })) sel.add(new Option(d.mat, d.mat), 0);
+    sel.value = d.mat;
+    document.getElementById('mo-desc').value = d.desc;
+  }
   moChips();
   document.getElementById('mo').classList.add('open');
-  setTimeout(() => document.getElementById('mo-desc')?.focus(), 200);
+  if (!d) setTimeout(() => document.getElementById('mo-desc')?.focus(), 200);
 }
 function moChips() {
   var el = document.getElementById('mo-chips'); if (!el) return;
@@ -397,7 +409,13 @@ function moSave() {
   const mat  = document.getElementById('mo-mat')?.value || 'Divers';
   const desc = document.getElementById('mo-desc')?.value.trim();
   if (!desc) { document.getElementById('mo-desc').style.borderColor = 'var(--danger)'; return; }
-  devoirs.push({ id: dvId++, mat, desc, date: _moDue ? dvCtrlLabel(_moDue) : '?', due: _moDue, done: false });
+  if (_moId) {
+    /* relu maintenant : la synchro a pu recharger la liste pendant la saisie */
+    const d = devoirs.find(x => x.id === _moId);
+    if (!d) { closeMo(); toast('Ce devoir a été supprimé sur un autre appareil'); return; }
+    d.mat = mat; d.desc = desc;
+    if (_moDue !== (d.due || '')) { d.due = _moDue; d.date = _moDue ? dvCtrlLabel(_moDue) : '?'; }
+  } else devoirs.push({ id: dvId++, mat, desc, date: _moDue ? dvCtrlLabel(_moDue) : '?', due: _moDue, done: false });
   saveDv(); renderDevoirs(); closeMo(); updateHomeStats();
 }
 function closeMo() { document.getElementById('mo').classList.remove('open'); }

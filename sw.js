@@ -103,13 +103,13 @@ function dueReminders(c, now) {
   if (diff === 0 && h >= 7) {
     let avant = true;
     if (c.heure) { const t = c.heure.split(':'); avant = h * 60 + now.getMinutes() < (+t[0]) * 60 + (+t[1]); }
-    if (avant) out.push({ key: c.id + '-jour', title: 'Contrôle de ' + c.mat + ' aujourd\'hui',
+    if (avant) out.push({ key: c.id + '-' + c.date + '-jour', title: 'Contrôle de ' + c.mat + ' aujourd\'hui',
       body: (c.heure ? 'À ' + c.heure.replace(':', 'h') + '. ' : '') + (suj ? 'Dernier coup d\'œil : ' + suj + '. ' : '') + 'Tu vas gérer 💪' });
   } else if (diff === 1 && h >= 17) {
-    out.push({ key: c.id + '-veille', title: 'Contrôle de ' + c.mat + ' demain',
+    out.push({ key: c.id + '-' + c.date + '-veille', title: 'Contrôle de ' + c.mat + ' demain',
       body: planDay ? 'Révision du soir : ' + planDay.titre : (suj ? 'Révise : ' + suj : 'Dernière révision ce soir !') });
   } else if (diff >= 2 && h >= 17 && planDay) {
-    out.push({ key: c.id + '-rev-' + ymd(now), title: 'Révision : ' + c.mat,
+    out.push({ key: c.id + '-' + c.date + '-rev-' + ymd(now), title: 'Révision : ' + c.mat,
       body: 'Aujourd\'hui : ' + planDay.titre + ' (contrôle dans ' + diff + ' jours)' });
   }
   return out;

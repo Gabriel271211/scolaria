@@ -399,6 +399,11 @@ function switchFbMode(mode) {
   _fbHideErr();
 }
 
+/* Le clavier du telephone ajoute souvent une espace au bout : on la signale au moment de CHOISIR un
+   mot de passe (jamais retiree en cachette, sinon la connexion suivante est refusee) */
+function mdpEspaces(p) { return p !== p.trim(); }
+var MDP_ESPACES = 'Enlève l\'espace au début ou à la fin du mot de passe.';
+
 /* ── Inscription / Connexion email+password ── */
 async function submitFbAuth() {
   _fbHideErr();
@@ -410,6 +415,7 @@ async function submitFbAuth() {
 
   if (window._fbMode === 'register') {
     var pass2 = document.getElementById('fb-pass2').value || '';
+    if (mdpEspaces(pass)) { _fbSetLoading(false); _fbShowErr(MDP_ESPACES); return; }
     if (pass !== pass2) { _fbSetLoading(false); _fbShowErr('Les mots de passe ne correspondent pas.'); return; }
     var res = await _supa.auth.signUp({ email: email, password: pass });
     if (res.error) { _fbSetLoading(false); _fbShowErr(res.error); return; }
@@ -420,7 +426,11 @@ async function submitFbAuth() {
   } else {
     window._fbConnexion = true;   /* connexion par le formulaire (et non session retrouvee) */
     var res = await _supa.auth.signInWithPassword({ email: email, password: pass });
-    if (res.error) { _fbSetLoading(false); _fbShowErr(res.error); return; }
+    if (res.error) {
+      _fbSetLoading(false);
+      _fbShowErr(mdpEspaces(pass) && /invalid/i.test(res.error.message || '') ? 'Email ou mot de passe incorrect. Il y a une espace au début ou à la fin : essaie sans.' : res.error);
+      return;
+    }
     /* onAuthStateChange va prendre le relais */
   }
 }
@@ -428,11 +438,13 @@ async function submitFbAuth() {
 
 /* ── Déconnexion ── */
 /* opts.compteSupprime : le compte vient d'etre supprime, on efface tout SANS rien renvoyer au cloud */
+var _deconnexion = false;   /* deconnexion voulue : pas de bandeau « reconnecte-toi » */
 async function logout(opts) {
   var supprime = !!(opts && opts.compteSupprime);
   /* changements pas encore dans le cloud : on les envoie avant de tout effacer */
   if (!supprime && currentUser && _syncEnAttente()) await syncToCloud();
   if (!supprime && _syncEnAttente() && !confirm('Tes dernières modifications ne sont pas encore sauvegardées dans ton compte (pas de connexion). Te déconnecter quand même ? Elles seront perdues.')) return;
+  _deconnexion = true;
   /* compte supprime : sa session n'existe plus sur le serveur, on l'oublie seulement ici */
   if (_supa) { try { await _supa.auth.signOut(supprime ? { scope: 'local' } : undefined); } catch(e) {} }
   /* Plus de rappels de controles pour ce compte : copie du service worker + verif en arriere-plan */
@@ -691,6 +703,11 @@ function obFinish() {
   initApp();
 }
 
+/* ── Session expiree, app ouverte ── bandeau ; les donnees restent sur le telephone et partiront
+   apres la reconnexion (sk__modif > sk__envoi) */
+function _sessionPerdue(oui) { document.body.classList.toggle('session-perdue', oui); }
+function reconnexion() { mcEnregistrer(); location.reload(); }
+
 /* ── Écoute des changements de session ── */
 function _demarrerSession(user) {
   if (_verifierProprio(user) && _appDemarre) { location.reload(); return; }
@@ -733,6 +750,7 @@ if (_supa) _supa.auth.onAuthStateChange(function(event, session) {
   if (session && session.user) {
     var memeCompte = currentUser && currentUser.id === session.user.id;
     currentUser = session.user;
+    _sessionPerdue(false);
     /* TOKEN_REFRESHED (environ toutes les heures, et au retour dans l'app), USER_UPDATED... :
        surtout NE PAS recharger le cloud par-dessus le travail en cours (interro, cours, devoirs) */
     if (memeCompte && _appDemarre) return;
@@ -744,7 +762,10 @@ if (_supa) _supa.auth.onAuthStateChange(function(event, session) {
     }, 0);
   } else {
     currentUser = null;
-    if (_appDemarre) return;   /* app deja ouverte (mode hors connexion) : on y reste */
+    if (_appDemarre) {   /* app deja ouverte : on y reste, mais plus rien ne part dans le compte */
+      if (!_deconnexion && !_aSessionLocale()) _sessionPerdue(true);   /* reseau en panne : la session est gardee, rien a dire */
+      return;
+    }
     var status = document.getElementById('fb-login-status');
     var forms  = document.getElementById('fb-auth-forms');
     if (status) status.style.display = 'none';

@@ -11,7 +11,7 @@ function openTool(name) {
   if (name === 'pomo') {
     document.getElementById('pomo-modal').classList.add('open');
     initPomo();
-    setTimeout(function() { poCarillon(PO_HZ); }, 300);   /* prete avant l'appui sur ▶ */
+    ['focus', 'pause'].forEach(function(n) { poSonCharge(n).catch(function() {}); });   /* pretes avant l'appui sur ▶ */
     return;
   }
   if (name === 'moy') {
@@ -91,53 +91,28 @@ function togglePomo() {
 /* ── Alarme telephone verrouille ──
    Android gele la page quand l'ecran est verrouille : aucun minuteur JavaScript ne peut sonner.
    Un son deja en lecture, lui, continue (comme un lecteur de musique) : on joue donc UNE piste faite
-   de silence jusqu'a la fin de la phase, puis du carillon. Elle prend la place de la musique d'une
-   autre app : reglage #po-verr (poVerr), garde dans sk_pomo. */
-var PO_HZ = 12000, PO_CARILLON = 7.5;
+   de silence jusqu'a la fin de la phase, puis de la sonnerie. Elle prend la place de la musique d'une
+   autre app : reglage #po-verr (poVerr), garde dans sk_pomo.
+   Sonneries : MP3 mono 44,1 kHz, 64 kbit/s constant, sans reservoir ni en-tete (voir DOCUMENTATION.md) :
+   on peut donc coller des trames de silence devant, sans rien decoder. */
+var PO_SONS = { focus: 'sons/fin-focus.mp3', pause: 'sons/fin-pause.mp3' };
+var PO_TRAME = 1152 / 44100;   /* duree d'une trame MP3 (s) */
 var poVerr = true, poSon = null;   /* poSon : { a: Audio, url, reste: secondes de silence } */
-/* La sonnerie : une petite melodie de cloches douces, jouee deux fois (la 2e plus riche).
-   Chaque note = [debut en s, frequence, force]. Valeurs entre -1 et 1. */
-var _poCarillon = null;   /* calculee une seule fois */
-function poCarillon(hz) {
-  if (_poCarillon) return _poCarillon;
-  var son = new Float32Array(Math.round(PO_CARILLON * hz)), max = 0, i;
-  var notes = [[0, 784, .8], [.22, 1046.5, .85], [.44, 1318.5, .9], [.66, 1568, 1], [1.1, 1318.5, .8], [1.32, 1568, 1]];
-  notes = notes.concat(notes.map(function(n) { return [n[0] + 2.7, n[1], n[2]]; }),
-    [[2.7, 523.25, .7], [3.36, 659.25, .6], [4.68, 1046.5, .9], [4.68, 784, .7], [4.68, 2093, .5]]);
-  /* harmoniques d'une cloche : [rapport, force, vitesse d'extinction] */
-  var cloche = [[1, 1, 2.2], [2, .45, 3.5], [3, .2, 6], [4.16, .1, 11]];
-  notes.forEach(function(n) {
-    var d = Math.round(n[0] * hz);
-    cloche.forEach(function(c) {
-      var w = 2 * Math.PI * n[1] * c[0] / hz;
-      if (w > 2.6) return;   /* trop aigu pour cette qualite */
-      for (var k = 0, fin = Math.min(son.length - d, Math.round(6.5 / c[2] * hz)); k < fin; k++) {   /* ensuite : inaudible */
-        var t = k / hz;
-        son[d + k] += n[2] * c[1] * Math.min(1, t / .004) * Math.exp(-t * c[2]) * Math.sin(w * k);
-      }
-    });
-  });
-  for (i = 0; i < son.length; i++) { son[i] = Math.tanh(son[i] * .45); max = Math.max(max, Math.abs(son[i])); }
-  for (i = 0; i < son.length; i++) son[i] *= .95 / max * Math.min(1, (son.length - i) / (hz * .8));   /* fin en fondu */
-  return (_poCarillon = son);
+var _poSons = {};   /* sonneries deja telechargees */
+function poSonnerie() { return poW ? 'focus' : 'pause'; }
+function poSonCharge(nom) {
+  if (_poSons[nom]) return Promise.resolve(_poSons[nom]);
+  return fetch(PO_SONS[nom]).then(function(r) { if (!r.ok) throw new Error('sonnerie introuvable'); return r.arrayBuffer(); })
+    .then(function(b) { return (_poSons[nom] = b); });
 }
-function poPiste(reste) {
-  var son = poCarillon(PO_HZ), n = Math.round(reste * PO_HZ), total = n + son.length;
-  var tete = new ArrayBuffer(44), v = new DataView(tete), fin = new Uint8Array(son.length);
-  function txt(p, s) { for (var i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); }
-  /* WAV mono « mu-law » : un octet par mesure (leger) mais bien plus net que du 8 bits simple */
-  txt(0, 'RIFF'); v.setUint32(4, 36 + total, true); txt(8, 'WAVEfmt '); v.setUint32(16, 16, true);
-  v.setUint16(20, 7, true); v.setUint16(22, 1, true); v.setUint32(24, PO_HZ, true); v.setUint32(28, PO_HZ, true);
-  v.setUint16(32, 1, true); v.setUint16(34, 8, true); txt(36, 'data'); v.setUint32(40, total, true);
-  for (var i = 0; i < son.length; i++) {
-    var x = Math.min(32635, Math.round(Math.abs(son[i]) * 32767)) + 132, e = Math.floor(Math.log2(x)) - 7;
-    fin[i] = ~((son[i] < 0 ? 128 : 0) | (e << 4) | ((x >> (e + 3)) & 15));
-  }
-  return new Blob([tete, new Uint8Array(n).fill(255), fin], { type: 'audio/wav' });   /* 255 = silence */
+function poPiste(reste, sonnerie) {
+  var n = Math.round(reste / PO_TRAME), muet = new Uint8Array(n * 209);   /* trame de silence : en-tete + zeros */
+  for (var i = 0; i < n; i++) muet.set([0xFF, 0xFB, 0x52, 0xC0], i * 209);
+  return new Blob([muet, sonnerie], { type: 'audio/mpeg' });
 }
 function poSonStop() {
   var s = poSon; poSon = null;
-  if (poAlerte) { try { poAlerte.close(); } catch(e) {} poAlerte = null; }
+  if (poAlerte) { poAlerte.pause(); poAlerte = null; }
   if (!s) return;
   s.a.onended = null; s.a.pause(); s.a.removeAttribute('src'); s.a.load();
   URL.revokeObjectURL(s.url);
@@ -149,9 +124,14 @@ function poSonStop() {
 function poSonLance() {
   poSonStop();
   if (!poR || !poVerr) return;
+  var nom = poSonnerie(), son = _poSons[nom], fin = poFin;
+  if (!son) {   /* pas encore telechargee : on lance des qu'elle est la, si le minuteur n'a pas change */
+    poSonCharge(nom).then(function() { if (poR && !poSon && poFin === fin) poSonLance(); }).catch(function() {});
+    return;
+  }
   var reste = Math.max(0, (poFin - Date.now()) / 1000);
   if (reste < 1) return;
-  var url = URL.createObjectURL(poPiste(reste)), s = { a: new Audio(url), url: url, reste: reste };
+  var url = URL.createObjectURL(poPiste(reste, son)), s = { a: new Audio(url), url: url, reste: reste };
   poSon = s;
   if ('mediaSession' in navigator) {   /* ecran verrouille : titre + boutons pause / lecture qui pilotent le minuteur */
     var f = new Date(poFin);
@@ -231,16 +211,8 @@ function poCompteurs() {
 var poAlerte = null;
 function pomoAlert() {
   try { if (navigator.vibrate) navigator.vibrate([350, 120, 350, 120, 450]); } catch(e) {}
-  try {
-    var Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return;
-    var ac = new Ctx(), son = poCarillon(PO_HZ), b = ac.createBuffer(1, son.length, PO_HZ), src = ac.createBufferSource();
-    if (ac.state === 'suspended') { try { ac.resume(); } catch(e) {} }
-    b.getChannelData(0).set(son);
-    src.buffer = b; src.connect(ac.destination);
-    src.onended = function() { if (poAlerte === ac) poAlerte = null; try { ac.close(); } catch(e) {} };
-    src.start(); poAlerte = ac;
-  } catch(e) {}
+  poAlerte = new Audio(PO_SONS[poSonnerie()]);
+  poAlerte.play().catch(function() {});
 }
 
 /* fin d'une phase. passe : bouton « Passer » (le Pomodoro ne compte pas) ; muet : sans alarme */

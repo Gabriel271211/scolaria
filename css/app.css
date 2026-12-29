@@ -211,6 +211,12 @@ body.dark #hdr-streak-badge { background: #2a2110; border-color: #5a4516; color:
   overflow: hidden;
 }
 
+/* Clavier ouvert (clavierMaj, js/base.js) : plus de barre du bas, l'app s'arrête pile au-dessus du clavier */
+body.clavier #nav { display: none; }
+body.clavier #hdr { top: var(--vv-haut, 0px); }
+body.clavier #app { margin-top: var(--vv-haut, 0px); bottom: var(--vv-bas, 0px); }
+body.clavier .mascot-wrap { display: none; }
+
 /* ── SECTIONS ── */
 .sec {
   position: absolute;
@@ -1148,7 +1154,6 @@ body.dark #hdr-streak-badge { background: #2a2110; border-color: #5a4516; color:
   background: var(--bg);
   padding: 8px 12px 10px;
   flex-shrink: 0;
-  transition: transform .1s;
 }
 
 .chat-sc-bar {
@@ -1218,34 +1223,39 @@ body.dark #hdr-streak-badge { background: #2a2110; border-color: #5a4516; color:
 .chat-input-row {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
+  gap: 2px;
   background: var(--card);
   border: 1.5px solid var(--bord);
-  border-radius: 14px;
-  padding: 6px 6px 6px 12px;
+  border-radius: 18px;
+  padding: 4px;
   transition: border-color .15s;
 }
 .chat-input-row:focus-within { border-color: var(--accent); }
 
+/* 1 ligne = 40 px (comme les boutons), puis grandit jusqu'à 5 lignes (autoResize) */
 #chat-input {
   flex: 1;
+  min-width: 0;
+  height: 40px;
+  max-height: 128px;
   border: none;
   outline: none;
   background: transparent;
-  font-size: 14px;
+  font-size: 16px;
   font-family: var(--fb);
   color: var(--tx);
   resize: none;
-  max-height: 96px;
   overflow-y: auto;
-  line-height: 1.45;
-  padding: 3px 0;
+  line-height: 22px;
+  padding: 9px 6px;
 }
 #chat-input::placeholder { color: var(--mu); }
+#chat-input:placeholder-shown { white-space: nowrap; overflow: hidden; }
+#chat-input:placeholder-shown ~ .chat-send { opacity: .45; }
 
 .chat-photo {
-  width: 34px; height: 34px;
-  border-radius: 10px;
+  width: 40px; height: 40px;
+  border-radius: 14px;
   background: transparent;
   border: none;
   cursor: pointer;
@@ -1427,9 +1437,9 @@ body.dark #hdr-streak-badge { background: #2a2110; border-color: #5a4516; color:
 }
 
 .chat-send {
-  width: 34px; height: 34px;
-  border-radius: 10px;
-  background: var(--accent);
+  width: 40px; height: 40px;
+  border-radius: 14px;
+  background: var(--accent-f);
   border: none;
   cursor: pointer;
   display: flex; align-items: center; justify-content: center;

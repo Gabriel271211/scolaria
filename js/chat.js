@@ -380,13 +380,23 @@ function parseFicheV2(text, topic) {
     '</div><div class="fiche-paper-body">' + secHtml + retenirHtml + '</div></div>';
 }
 
+/* La barre grandit avec le texte ; vide ou pas affichée = 1 ligne (hauteurs dans css/app.css) */
 function autoResize(el) {
-  el.style.height = 'auto';
-  el.style.height = Math.min(el.scrollHeight, 96) + 'px';
+  el.style.height = '';
+  if (!el.value || !el.offsetParent) return;
+  el.style.height = Math.min(el.scrollHeight, 128) + 'px';
 }
+function chatGardeClavier(e) { if (e.target.closest('button')) e.preventDefault(); }
+/* Le clavier s'ouvre ou la barre grandit : si l'élève lisait le dernier message, il le voit toujours */
+(function() {
+  var m = document.getElementById('chat-msgs'), colle = true, haut = 0;   /* haut : hauteur avant le changement (un défilement peut arriver juste avant) */
+  if (!m || !window.ResizeObserver) return;
+  m.addEventListener('scroll', function() { colle = m.scrollHeight - m.scrollTop - (haut || m.clientHeight) < 120; }, { passive: true });
+  new ResizeObserver(function() { haut = m.clientHeight; if (colle && !m.querySelector('.chat-welcome')) m.scrollTop = m.scrollHeight; }).observe(m);
+})();
 
 function chatKey(e) {
-  if (e.key === 'Enter' && !e.shiftKey) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     sendChat();
   }
@@ -533,7 +543,8 @@ function cqAsk() {
   }
   _cq.el = cqBubble(h);
   _cq.attente = true;
-  if (!q.opts.length) { var inp = document.getElementById('chat-input'); if (inp) inp.focus(); }
+  var inp = document.getElementById('chat-input');
+  if (inp) { if (q.opts.length) inp.blur(); else inp.focus(); }   /* QCM : le clavier cacherait les réponses */
 }
 
 /* Correction IA d'une reponse (courte, adaptee a la classe) */
@@ -705,6 +716,7 @@ async function sendChat() {
   try { await _sendChat(input, text, conv); } finally { if (conv === _chatConv) _chatBusy = false; }
 }
 async function _sendChat(input, text, conv) {
+  input.blur();   /* ferme le clavier : toute la place pour lire la réponse */
   input.value = '';
   autoResize(input);
   markActivity();

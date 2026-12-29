@@ -78,7 +78,7 @@ document.addEventListener('visibilitychange', function() { if (!document.hidden)
 function togglePomo() {
   if (poR) {
     poTick();
-    clearInterval(poI); poR = false;
+    clearInterval(poI); poR = false; poSonStop();
     document.getElementById('ppbtn').textContent = '▶';
     document.getElementById('psub').textContent = 'En pause...';
   } else {
@@ -86,6 +86,73 @@ function togglePomo() {
     poMarche();
   }
   poSauver();
+}
+/* ── Alarme telephone verrouille ──
+   Android gele la page quand l'ecran est verrouille : aucun minuteur JavaScript ne peut sonner.
+   Un son deja en lecture, lui, continue (comme un lecteur de musique) : on joue donc UNE piste faite
+   de silence jusqu'a la fin de la phase, puis du carillon. Elle prend la place de la musique d'une
+   autre app : reglage #po-verr (poVerr), garde dans sk_pomo. */
+var PO_HZ = 8000, PO_CARILLON = 2.6;
+var poVerr = true, poSon = null;   /* poSon : { a: Audio, url, reste: secondes de silence } */
+function poPiste(reste) {
+  var n = Math.round(reste * PO_HZ), total = n + Math.round(PO_CARILLON * PO_HZ);
+  var buf = new ArrayBuffer(44 + total), v = new DataView(buf), son = new Uint8Array(buf, 44).fill(128);
+  function txt(p, s) { for (var i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); }
+  /* en-tete WAV : mono, 8 bits */
+  txt(0, 'RIFF'); v.setUint32(4, 36 + total, true); txt(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, PO_HZ, true); v.setUint32(28, PO_HZ, true);
+  v.setUint16(32, 1, true); v.setUint16(34, 8, true); txt(36, 'data'); v.setUint32(40, total, true);
+  /* meme carillon que pomoAlert */
+  for (var rep = 0; rep < 2; rep++) [880, 1108, 1318, 1760].forEach(function(f, i) {
+    var d = n + Math.round((rep * 0.95 + i * 0.2) * PO_HZ), l = Math.round(0.32 * PO_HZ);
+    for (var k = 0; k < l; k++) {
+      var t = k / PO_HZ, ph = (t * f) % 1, tri = 4 * Math.abs(ph - 0.5) - 1;
+      son[d + k] = Math.max(0, Math.min(255, son[d + k] + Math.round(tri * 110 * Math.min(1, t / 0.02) * Math.exp(-t * 9))));
+    }
+  });
+  return new Blob([buf], { type: 'audio/wav' });
+}
+function poSonStop() {
+  var s = poSon; poSon = null;
+  if (!s) return;
+  s.a.onended = null; s.a.pause(); s.a.removeAttribute('src'); s.a.load();
+  URL.revokeObjectURL(s.url);
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = null;
+    ['play', 'pause'].forEach(function(x) { try { navigator.mediaSession.setActionHandler(x, null); } catch(e) {} });
+  }
+}
+function poSonLance() {
+  poSonStop();
+  if (!poR || !poVerr) return;
+  var reste = Math.max(0, (poFin - Date.now()) / 1000);
+  if (reste < 1) return;
+  var url = URL.createObjectURL(poPiste(reste)), s = { a: new Audio(url), url: url, reste: reste };
+  poSon = s;
+  if ('mediaSession' in navigator) {   /* ecran verrouille : titre + boutons pause / lecture qui pilotent le minuteur */
+    var f = new Date(poFin);
+    if (window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({ title: poW ? 'Pomodoro : focus' : 'Pomodoro : pause',
+      artist: 'Fin à ' + f.getHours() + 'h' + ('0' + f.getMinutes()).slice(-2), artwork: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }] });
+    ['play', 'pause'].forEach(function(x) { try { navigator.mediaSession.setActionHandler(x, togglePomo); } catch(e) {} });
+  }
+  s.a.play().catch(function() {
+    if (poSon !== s) return;
+    poSonStop();   /* app rouverte sans toucher l'ecran : Chrome refuse le son, on relance au premier appui */
+    document.addEventListener('click', function() { if (poR && !poSon) poSonLance(); }, { once: true });
+  });
+}
+/* La piste a-t-elle sonne (ou est-elle en train de sonner) ? Sinon l'app sonne elle-meme */
+function poSonSonne() {
+  return !!poSon && (poSon.a.ended || (!poSon.a.paused && poSon.a.currentTime > poSon.reste - 2));
+}
+function poVerrBascule() {
+  poVerr = !poVerr; poVerrMaj();
+  if (poVerr) poSonLance(); else poSonStop();
+  poSauver();
+}
+function poVerrMaj() {
+  document.getElementById('po-verr').classList.toggle('on', poVerr);
+  document.getElementById('po-verr-row').setAttribute('aria-checked', String(poVerr));
 }
 /* minuteur en marche jusqu'a poFin */
 function poMarche() {
@@ -97,18 +164,20 @@ function poMarche() {
   if (qel) qel.textContent = q[Math.floor(Math.random()*q.length)];
   clearInterval(poI);
   poI = setInterval(poTick, 500);
+  poSonLance();
 }
 function poSkip() { var phase = poW; poTick(); if (poW === phase) poEnd(true); }   /* poTick a pu deja finir la phase */
 
 /* ── Garde sur ce telephone (sk_pomo) : le minuteur survit a un rechargement ou a l'app fermee.
    w = travail, s = secondes restantes, fin = heure de fin (0 = arrete), c/f/k = compteurs du jour j ── */
 function poSauver() {
-  skEcrire('sk_pomo', JSON.stringify({ w: poW, s: poS, fin: poR ? poFin : 0, c: poC, f: poF, k: poSk, j: vcYmd(new Date()) }));
+  skEcrire('sk_pomo', JSON.stringify({ w: poW, s: poS, fin: poR ? poFin : 0, c: poC, f: poF, k: poSk, v: poVerr, j: vcYmd(new Date()) }));
 }
 function poRestaurer() {
   var p = _fuJson(localStorage.getItem('sk_pomo'));
   if (!_fuObjet(p)) return;
-  clearInterval(poI); poR = false;
+  clearInterval(poI); poR = false; poSonStop();
+  poVerr = p.v !== false; poVerrMaj();
   var auj = vcYmd(new Date());
   poW = p.w !== false; poS = +p.s || (poW ? 25*60 : 5*60);
   if (p.j === auj) { poC = +p.c || 0; poF = +p.f || 0; poSk = +p.k || 0; }
@@ -165,7 +234,8 @@ function pomoAlert() {
 /* fin d'une phase. passe : bouton « Passer » (le Pomodoro ne compte pas) ; muet : sans alarme */
 function poEnd(passe, muet) {
   clearInterval(poI); poR = false;
-  if (!muet) pomoAlert();
+  if (poSonSonne()) { try { navigator.vibrate([350, 120, 350, 120, 450]); } catch(e) {} }   /* la piste sonne deja */
+  else { poSonStop(); if (!muet) pomoAlert(); }
   document.getElementById('ppbtn').textContent = '▶';
   if (poW) {
     if (!passe) { poC++; poSk++; markActivity(); }
@@ -183,7 +253,7 @@ function poEnd(passe, muet) {
 }
 
 function resetPomo() {
-  clearInterval(poI); poR = false; poW = true; poS = 25*60;
+  clearInterval(poI); poR = false; poW = true; poS = 25*60; poSonStop();
   document.getElementById('ppbtn').textContent = '▶';
   poPhase();
   document.getElementById('psub').textContent = 'Prêt à bosser ?';

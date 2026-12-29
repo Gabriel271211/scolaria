@@ -1627,7 +1627,7 @@ async function testsNavigateur(nav, base) {
     egal(await o.ev('document.getElementById("mbig").textContent'), '14.00/20', 'moyenne');
     await o.ev('document.querySelector("#nl .ndel").click(); closeTool("moy"); openTool("pomo")');
     vrai(await o.ev('poR && poS > 1190 && poS <= 1200 && /^(20:00|19:5\\d)$/.test(document.getElementById("pdig").textContent)'), 'minuteur en marche : ' + await o.ev('document.getElementById("pdig").textContent'));
-    egal(await o.ev('document.getElementById("ppbtn").textContent'), '⏸', 'bouton');
+    egal(await o.ev('document.getElementById("ppbtn").classList.contains("joue")'), true, 'bouton');
     await o.capture('pomodoro-retrouve');
     /* en pause */
     await o.ev('togglePomo()'); const s = await o.ev('poS');
@@ -1688,17 +1688,23 @@ async function testsNavigateur(nav, base) {
         return v.buffer; })(); 1`);
     await o.ev('_choisir("pause", new File([_wav], "Ma <b>sonnerie</b>.wav", { type: "audio/wav" }))');
     egal(await o.ev('[document.getElementById("po-son-pause").textContent, document.getElementById("po-son-focus").textContent, document.getElementById("po-orig-pause").style.display]'), ['Ma <b>sonnerie</b>', 'Fanfare', ''], 'nom affiché, échappé');
-    await o.capture('pomodoro-sonneries');
+    /* depuis le Pomodoro, le raccourci mene a la carte du Profil */
+    egal(await o.ev('document.getElementById("po-lien-sub").textContent'), 'Fanfare · Ma <b>sonnerie</b>', 'raccourci');
+    await o.capture('pomodoro-raccourci');
+    await o.ev('document.querySelector(".po-lien").click()'); await pause(3200);
+    egal(await o.ev('var c = document.getElementById("prof-sons").getBoundingClientRect(); [document.querySelector(".sec.active").id, document.getElementById("pomo-modal").classList.contains("open"), c.top >= 0 && c.bottom <= innerHeight, document.querySelector(".nav-btn.active").getAttribute("onclick").includes("s-profil")]'), ['s-profil', false, true, true], 'raccourci vers le Profil');
+    await o.capture('profil-sonneries');
     /* mauvais fichier : refuse, l'ancien son reste */
     await o.ev('_choisir("pause", new File(["pas un son"], "photo.jpg"))');
     egal(await o.ev('_poSons.pause.nom'), 'Ma <b>sonnerie</b>', 'mauvais fichier');
     await o.aller(); await o.attendre('_appDemarre === true', 8000);
-    await o.ev('openTool("pomo")'); await o.attendre('_poSons.pause && _poSons.pause.ulaw', 5000, 'son perdu après rechargement');
+    await o.ev('goSec("s-profil")'); await o.attendre('_poSons.pause && _poSons.pause.ulaw', 5000, 'son perdu après rechargement');
+    await o.attendre('document.getElementById("po-son-pause").textContent === "Ma <b>sonnerie</b>"', 2000, 'nom perdu après rechargement');
     egal(await o.ev(`(async () => { var b = await new OfflineAudioContext(1, 16000, 16000).decodeAudioData(await poPiste(300, _poSons.pause).arrayBuffer()), d = b.getChannelData(0);
       var i = 0, max = 0, z = 0; while (Math.abs(d[i]) < 0.02) i++; for (var k = i; k < i + 16000; k++) { max = Math.max(max, Math.abs(d[k])); if (d[k - 1] < 0 && d[k] >= 0) z++; }
       return [Math.abs(i / 16000 - 300) < 0.05, Math.round(b.duration), max > 0.9, Math.abs(z - 440) < 3]; })()`), [true, 315, true, true], 'silence, puis 15 s du son, à plein volume et à la bonne hauteur');
     await o.ev('poEcouter("pause")'); await o.attendre('poEcoute && poEcoute.a.currentTime > 0', 5000, 'écoute');
-    egal(await o.ev('closeTool("pomo"); poEcoute'), null, 'fermer la fenêtre coupe l\'écoute');
+    egal(await o.ev('var b = document.getElementById("po-ec-pause"), a = b.classList.contains("joue"); goSec("s-home"); [a, poEcoute, b.classList.contains("joue")]'), [true, null, false], 'quitter le Profil coupe l\'écoute');
     /* la fin de la pause joue bien ce son */
     await o.ev('openTool("pomo"); resetPomo(); poSkip(); poS = 2; togglePomo(); 1');
     await o.attendre('poSon && poSon.a.currentTime > 2.5', 9000, 'la piste ne joue pas le son choisi');

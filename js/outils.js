@@ -11,7 +11,7 @@ function openTool(name) {
   if (name === 'pomo') {
     document.getElementById('pomo-modal').classList.add('open');
     initPomo();
-    ['focus', 'pause'].forEach(function(n) { poSonCharge(n).then(poPersoMaj).catch(function() {}); });   /* pretes avant l'appui sur ▶ */
+    poSonsPrets();   /* avant l'appui sur ▶ */
     return;
   }
   if (name === 'moy') {
@@ -33,7 +33,6 @@ function openTool(name) {
 }
 
 function closeTool(name) {
-  if (name === 'pomo') poEcouteStop();
   if (name === 'pomo' || name === 'moy') {
     var m = document.getElementById(name + '-modal');
     if (m) m.classList.remove('open');
@@ -53,6 +52,12 @@ var POMO_WORK = ['Tu es en mode focus.','25 minutes, tu peux le faire.','Éteins
 var POMO_BREAK = ['Pause méritée. Lève-toi, bois de l\'eau.','5 minutes pour recharger les batteries.','Étire-toi, ton cerveau le mérite.','Respire profondément. Le focus revient tout seul.'];
 
 function initPomo() { updPoRing(); }
+/* gros bouton : lecture ou pause */
+function poBouton(marche) {
+  var b = document.getElementById('ppbtn');
+  b.classList.toggle('joue', marche);
+  b.setAttribute('aria-label', marche ? 'Mettre en pause' : 'Démarrer');
+}
 
 function updPoRing() {
   var tot = poW ? 25*60 : 5*60;
@@ -81,7 +86,7 @@ function togglePomo() {
   if (poR) {
     poTick();
     clearInterval(poI); poR = false; poSonStop();
-    document.getElementById('ppbtn').textContent = '▶';
+    poBouton(false);
     document.getElementById('psub').textContent = 'En pause...';
   } else {
     poFin = Date.now() + poS * 1000;
@@ -177,6 +182,16 @@ async function poPersoRetirer(nom) {
   poPersoFini(nom);
   toast('Sonnerie d\'origine remise.');
 }
+/* charge les deux sonneries et affiche leur nom (ouverture du Pomodoro ou du Profil) */
+function poSonsPrets() {
+  ['focus', 'pause'].forEach(function(n) { poSonCharge(n).then(poPersoMaj).catch(function() {}); });
+}
+/* fenetre Pomodoro → carte « Sonneries » du Profil */
+function poVersSonneries() {
+  closeTool('pomo');
+  goSec('s-profil', document.querySelector('.nav-btn[onclick*="s-profil"]'));
+  document.getElementById('prof-sons').scrollIntoView({ block: 'center' });
+}
 /* sonnerie changee : lignes a jour, et la piste en cours repart avec le nouveau son */
 function poPersoFini(nom) {
   poEcouteStop(); poPersoMaj();
@@ -188,6 +203,7 @@ function poPersoMaj() {
     document.getElementById('po-son-' + nom).textContent = perso ? s.nom : (nom === 'focus' ? 'Fanfare' : 'Steel drum');
     document.getElementById('po-orig-' + nom).style.display = perso ? '' : 'none';
   });
+  document.getElementById('po-lien-sub').textContent = ['focus', 'pause'].map(function(n) { return document.getElementById('po-son-' + n).textContent; }).join(' · ');
 }
 /* bouton ▶ : ecouter / arreter */
 var poEcoute = null;   /* { nom, a, url } */
@@ -195,7 +211,7 @@ function poEcouteStop() {
   var e = poEcoute; poEcoute = null;
   if (!e) return;
   e.a.pause(); URL.revokeObjectURL(e.url);
-  document.getElementById('po-ec-' + e.nom).textContent = '▶';
+  document.getElementById('po-ec-' + e.nom).classList.remove('joue');
 }
 async function poEcouter(nom) {
   var meme = poEcoute && poEcoute.nom === nom;
@@ -204,7 +220,7 @@ async function poEcouter(nom) {
   try {
     var url = URL.createObjectURL(poPiste(0, await poSonCharge(nom))), e = { nom: nom, a: new Audio(url), url: url };
     poEcoute = e;
-    document.getElementById('po-ec-' + nom).textContent = '⏹';
+    document.getElementById('po-ec-' + nom).classList.add('joue');
     e.a.onended = function() { if (poEcoute === e) poEcouteStop(); };
     await e.a.play();
   } catch(err) { if (!poEcoute || poEcoute.nom === nom) { poEcouteStop(); if (err.name !== 'AbortError') toast('Impossible de lire ce son.'); } }
@@ -260,7 +276,7 @@ function poVerrMaj() {
 /* minuteur en marche jusqu'a poFin */
 function poMarche() {
   poR = true;
-  document.getElementById('ppbtn').textContent = '⏸';
+  poBouton(true);
   document.getElementById('psub').textContent = poW ? 'Focus total !' : 'Pause méritée';
   var q = poW ? POMO_WORK : POMO_BREAK;
   var qel = document.getElementById('pomo-quote');
@@ -321,7 +337,7 @@ function poEnd(passe, muet) {
   if (passe) poSonStop();   /* « Passer » : rien a signaler, l'eleve est devant l'ecran */
   else if (poSonSonne()) { try { navigator.vibrate([350, 120, 350, 120, 450]); } catch(e) {} }   /* la piste sonne deja */
   else { poSonStop(); if (!muet) pomoAlert(); }
-  document.getElementById('ppbtn').textContent = '▶';
+  poBouton(false);
   if (poW) {
     if (!passe) { poC++; poSk++; markActivity(); }
     poCompteurs();
@@ -339,7 +355,7 @@ function poEnd(passe, muet) {
 
 function resetPomo() {
   clearInterval(poI); poR = false; poW = true; poS = 25*60; poSonStop();
-  document.getElementById('ppbtn').textContent = '▶';
+  poBouton(false);
   poPhase();
   document.getElementById('psub').textContent = 'Prêt à bosser ?';
   document.getElementById('pomo-quote').textContent = 'Lance le timer pour commencer';

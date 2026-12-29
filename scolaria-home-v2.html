@@ -813,6 +813,33 @@
       </div>
     </div>
 
+    <!-- Sonneries du Pomodoro -->
+    <div class="prof-card" id="prof-sons">
+      <div class="prof-card-title">🔔 Sonneries du Pomodoro</div>
+      <div class="po-son">
+        <button class="po-ec" id="po-ec-focus" onclick="poEcouter('focus')" aria-label="Écouter la sonnerie : fin du travail"><svg class="ic-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><svg class="ic-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>
+        <div class="po-son-txt"><b>Fin du travail</b><span id="po-son-focus">Fanfare</span>
+          <button class="po-orig" id="po-orig-focus" style="display:none" onclick="poPersoRetirer('focus')">Remettre celle d'origine</button></div>
+        <button class="po-chg" onclick="document.getElementById('po-file-focus').click()" aria-label="Changer la sonnerie : fin du travail">Changer</button>
+        <input type="file" id="po-file-focus" accept="audio/*" style="display:none" onchange="poPersoChoisir('focus', this)">
+      </div>
+      <div class="po-son">
+        <button class="po-ec" id="po-ec-pause" onclick="poEcouter('pause')" aria-label="Écouter la sonnerie : fin de la pause"><svg class="ic-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><svg class="ic-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>
+        <div class="po-son-txt"><b>Fin de la pause</b><span id="po-son-pause">Steel drum</span>
+          <button class="po-orig" id="po-orig-pause" style="display:none" onclick="poPersoRetirer('pause')">Remettre celle d'origine</button></div>
+        <button class="po-chg" onclick="document.getElementById('po-file-pause').click()" aria-label="Changer la sonnerie : fin de la pause">Changer</button>
+        <input type="file" id="po-file-pause" accept="audio/*" style="display:none" onchange="poPersoChoisir('pause', this)">
+      </div>
+      <div class="theme-row po-verr-row" id="po-verr-row" role="switch" aria-checked="true" tabindex="0" onclick="poVerrBascule()">
+        <div class="theme-row-info">
+          <div class="theme-row-title">Sonner téléphone verrouillé</div>
+          <div class="theme-row-sub">Ta musique se met en pause pendant le minuteur</div>
+        </div>
+        <div class="vc-switch on" id="po-verr"></div>
+      </div>
+      <div class="vc-hint">Choisis un son de ton téléphone (les 15 premières secondes sont gardées). Il reste sur cet appareil.</div>
+    </div>
+
     <!-- Sécurité -->
     <div class="prof-card" style="margin-bottom:12px">
       <div class="prof-card-title">🔒 Sécurité</div>
@@ -938,30 +965,17 @@
         </div>
       </div>
       <div class="pctrl">
-        <button class="pbtn pr" onclick="resetPomo()">↺</button>
-        <button class="pbtn pp" id="ppbtn" onclick="togglePomo()">▶</button>
-        <button class="pbtn ps" onclick="poSkip()" aria-label="Passer à la suite">⏭</button>
+        <button class="pbtn pr" onclick="resetPomo()" aria-label="Remettre à zéro"><svg class="ic-trait" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 108-8 8.6 8.6 0 00-6 2.5L4 8.5"/><path d="M4 4v4.5h4.5"/></svg></button>
+        <button class="pbtn pp" id="ppbtn" onclick="togglePomo()" aria-label="Démarrer"><svg class="ic-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><svg class="ic-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button>
+        <button class="pbtn ps" onclick="poSkip()" aria-label="Passer à la suite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5.5v13l9-6.5zM16 5.5h2.6v13H16z"/></svg></button>
       </div>
       <div class="pomo-quote" id="pomo-quote">Lance le timer pour commencer</div>
     </div>
-    <div class="vc-switch-row" id="po-verr-row" role="switch" aria-checked="true" tabindex="0" style="margin-top:14px" onclick="poVerrBascule()">
-      <div><b>Sonner téléphone verrouillé</b><span>Ta musique se met en pause pendant le minuteur</span></div>
-      <div class="vc-switch on" id="po-verr"></div>
-    </div>
-    <div class="po-son">
-      <div class="po-son-txt"><b>Fin du travail</b><span id="po-son-focus">Fanfare</span></div>
-      <button id="po-ec-focus" onclick="poEcouter('focus')" aria-label="Écouter la sonnerie : fin du travail">▶</button>
-      <button onclick="document.getElementById('po-file-focus').click()">Changer</button>
-      <button id="po-orig-focus" style="display:none" onclick="poPersoRetirer('focus')" aria-label="Remettre la sonnerie d'origine">↺</button>
-      <input type="file" id="po-file-focus" accept="audio/*" style="display:none" onchange="poPersoChoisir('focus', this)">
-    </div>
-    <div class="po-son">
-      <div class="po-son-txt"><b>Fin de la pause</b><span id="po-son-pause">Steel drum</span></div>
-      <button id="po-ec-pause" onclick="poEcouter('pause')" aria-label="Écouter la sonnerie : fin de la pause">▶</button>
-      <button onclick="document.getElementById('po-file-pause').click()">Changer</button>
-      <button id="po-orig-pause" style="display:none" onclick="poPersoRetirer('pause')" aria-label="Remettre la sonnerie d'origine">↺</button>
-      <input type="file" id="po-file-pause" accept="audio/*" style="display:none" onchange="poPersoChoisir('pause', this)">
-    </div>
+    <button class="po-lien" onclick="poVersSonneries()">
+      <span class="po-lien-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg></span>
+      <span class="po-lien-txt"><b>Sonneries</b><span id="po-lien-sub">Fanfare · Steel drum</span></span>
+      <svg class="po-lien-chev" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+    </button>
     <div class="pstats" style="margin-top:16px">
       <div class="pst"><div class="pstn" id="pc">0</div><div class="pstl">Pomodoros</div></div>
       <div class="pst"><div class="pstn" id="pf">0</div><div class="pstl">min focus</div></div>

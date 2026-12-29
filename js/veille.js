@@ -166,7 +166,7 @@ function vcRenderForm() {
       '<button class="vc-add" onclick="vcAddSujet()">Ajouter</button></div>' +
       (tags ? '<div class="vc-tags">' + tags + '</div>' : '<div class="vc-hint">Ajoute un ou plusieurs chapitres. Vide = tout le chapitre en cours.</div>') + '</div>' +
     '<div class="vc-switch-row" onclick="vcDraft.rappel=!vcDraft.rappel;vcRenderForm()">' +
-      '<div><b>Rappels</b><span>La veille au soir, le matin du contrôle et les jours de révision</span></div>' +
+      '<div><b>Rappels</b><span>La veille au soir, le matin du contrôle et les jours de révision. Ils peuvent arriver en retard si tu n\'ouvres pas l\'app.</span></div>' +
       '<div class="vc-switch' + (dr.rappel ? ' on' : '') + '"></div></div>' +
     '<button class="rev-go-btn" onclick="vcCreate()">' + (dr.id ? 'Enregistrer' : 'Créer mon planning') + '</button>';
 }
@@ -308,7 +308,7 @@ function vcShowDetail(id) {
   }
   html += '</div>';
   html += '<div class="vc-switch-row" style="margin-top:6px" onclick="vcToggleRappel(\'' + c.id + '\')">' +
-      '<div><b>Rappels</b><span>' + (c.rappel ? 'Activés pour ce contrôle' : 'Désactivés') + '</span></div>' +
+      '<div><b>Rappels</b><span>' + (c.rappel ? 'Activés. Ouvre l\'app chaque jour : fermée, ils peuvent arriver en retard.' : 'Désactivés') + '</span></div>' +
       '<div class="vc-switch' + (c.rappel ? ' on' : '') + '"></div></div>';
   html += '<div class="vc-actions">' +
     '<button class="rev-go-btn" style="margin-top:0" onclick="vcCreateFlash(\'' + c.id + '\')">Flashcards sur ces sujets</button>' +

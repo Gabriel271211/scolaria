@@ -21,7 +21,7 @@ Tu travailles sur **ScolarIA**, une application scolaire pour élèves français
 | `DOCUMENTATION.md` | Doc complète (architecture, connexions, fonctionnalités, données). |
 | `CONTEXTE-PROMPT.md` | Prompt de contexte à copier-coller dans une autre IA. |
 | `RECAP_SESSION.md` | **Objectifs / feuille de route** + checklist de session. |
-| `tests/run.mjs` | **Tests automatiques** (149 tests, ~1 min, sans dépendance : Node + Chrome du PC, Supabase et IA simulés). `node tests/run.mjs` après CHAQUE modif. Non déployé (`.vercelignore`). Détail : `DOCUMENTATION.md` § 8 bis. |
+| `tests/run.mjs` | **Tests automatiques** (152 tests, ~1 min, sans dépendance : Node + Chrome du PC, Supabase et IA simulés). `node tests/run.mjs` après CHAQUE modif. Non déployé (`.vercelignore`). Détail : `DOCUMENTATION.md` § 8 bis. |
 
 ### Connexions externes
 - **Supabase** (`vefnkztjmodchvmspukh`) : auth email/mdp, sync cloud (table `user_data`), Edge Function `groq-proxy`. ⚠️ Projet gratuit : **mis en pause après ~7 jours d'inactivité** → connexion ET IA cassées. **Évité par la tâche GitHub Actions `.github/workflows/supabase-reveil.yml`** (requête quotidienne + vérif auth, proxy IA et fonction supprimer-compte ; si ça ne répond pas, la tâche échoue et GitHub envoie un e-mail). Si l'adresse `*.supabase.co` ne répond plus : dashboard Supabase → Restore project.
@@ -93,6 +93,7 @@ node tests/run.mjs synchro    # un seul groupe (démarrage, synchro, écrans, fo
 - **Affichage** : bouton à texte blanc → fond `var(--accent-f)` (pas `--accent`, trop clair en mode nuit) ; texte rouge/vert → `--danger` / `--success` ; contraste ≥ 4,5 ; zone tactile ≥ 40 × 40 px. Le zoom à deux doigts est permis : tout calcul avec `visualViewport` doit ignorer `scale > 1.01` (ce n'est pas le clavier).
 - **Modifier** : `openMo(id)` (devoir) et `vcShowForm(id)` (contrôle) réutilisent les formulaires de création ; relire l'élément par son `id` à l'enregistrement (la synchro a pu recharger la liste).
 - **Mot de passe** : jamais de `trim()` ; une espace au bord est signalée (`mdpEspaces()`). Session perdue, app ouverte → bandeau `#session-bar` (`_sessionPerdue()`).
+- **Clavier du téléphone** : un seul endroit décide, `clavierMaj()` (`js/base.js`) → `body.clavier` : `#nav` caché, `#app` s'arrête au-dessus du clavier (`--vv-haut` / `--vv-bas`). Ne jamais déplacer une barre à la main (`transform`, `visualViewport`) ; Mes cours garde sa propre hauteur (`mcAjusterHauteur`). Barre du chat : hauteurs dans le CSS, `autoResize()` après chaque `value =`.
 - **Bouton retour Android** : toute nouvelle fenêtre/panneau doit être ajoutée à `navOuvert()` ET `navFermerHaut()` (sinon le retour ferme l'app). Mes cours garde son propre historique (`mcSyncHistorique`).
 - **Devoirs** : vraie date `due` (`AAAA-MM-JJ`) ; libellé (« Demain »…) et urgence calculés chaque jour (`dvGroupe`, `dvUrg`). Ne plus stocker de date en texte relatif.
 - **Série (streak)** : `markActivity()` seulement quand l'élève travaille vraiment ; `updateStreak()` ne fait qu'afficher. Dates locales (`vcYmd`), jamais `toISOString()` (UTC).

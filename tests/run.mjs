@@ -484,10 +484,10 @@ class Onglet {
     this.erreurs = [];
     if (e.length) throw new Error('erreurs JavaScript :\n' + [...new Set(e)].slice(0, 8).join('\n'));
   }
-  async capture(nom) {
+  async capture(nom, gardeFocus) {   /* gardeFocus : ecran avec le clavier ouvert */
     if (!CAPTURES) return;
     /* fin des animations d'ouverture, curseur clignotant cache : captures comparables d'une fois a l'autre */
-    await this.ev('document.activeElement && document.activeElement.blur && document.activeElement.blur()').catch(() => {});
+    if (!gardeFocus) await this.ev('document.activeElement && document.activeElement.blur && document.activeElement.blur()').catch(() => {});
     await pause(700);
     const r = await this.s('Page.captureScreenshot', { format: 'png' });
     const d = path.join(ROOT, 'tests', '.out');
@@ -1760,6 +1760,64 @@ async function testsNavigateur(nav, base) {
     await o.attendre('!_vcGen.cm && vcGet("cm").plan[0].titre === "Neuf"', 4000, 'planning pas refait');
     egal([o.dialogues.length, await o.ev('[vcLoad().length, vcDiff(vcGet("cm").date), Object.keys(vcGet("cm").done).length]')], [1, [1, 2, 0]]);
     await o.ev('closeVeilleControle(); _ct0 === null ? localStorage.removeItem("sk_ctrl") : localStorage.setItem("sk_ctrl", _ct0); renderDevoirs()');
+    o.sansErreur();
+  });
+
+  /* ── Barre de saisie et clavier du téléphone ── */
+  const barre = () => o.ev('(function() { var r = function(s) { return document.querySelector(s).getBoundingClientRect(); }, b = r("#chat-bar"), m = r("#chat-msgs"), msgs = document.getElementById("chat-msgs");' +
+    ' return { bas: Math.round(b.bottom), haut: Math.round(b.top - m.bottom), nav: getComputedStyle(document.getElementById("nav")).display, entete: Math.round(r("#hdr").top), msgH: Math.round(m.height), enBas: msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 3 }; })()');
+  const ecran = h => o.s('Emulation.setDeviceMetricsOverride', { width: 390, height: h, deviceScaleFactor: 2, mobile: true });
+  const CHAT = 'goSec("s-chat", document.querySelector(\'.nav-btn[onclick*="s-chat"]\'))';
+  const remplir = 'for (var i = 0; i < 25; i++) addMsg("Message " + i, i % 2 ? "ai" : "user").classList.add("t-clav"); 1';
+  const vider = 'document.querySelectorAll(".t-clav").forEach(function(e) { e.remove(); }); var c = document.getElementById("chat-input"); c.value = ""; autoResize(c); c.blur()';
+
+  await test('Clavier ouvert (la page rétrécit) : menu du bas caché, barre posée sur le clavier, dernier message visible', async () => {
+    await o.ev(CHAT + '; ' + remplir); await pause(80);
+    egal(await barre(), { bas: 780, haut: 0, nav: 'flex', entete: 0, msgH: (await barre()).msgH, enBas: true }, 'sans clavier');
+    await o.ev('document.getElementById("chat-input").focus()'); await ecran(500); await pause(200);
+    let b = await barre();
+    egal([b.bas, b.haut, b.nav, b.entete, b.enBas], [500, 0, 'none', 0, true], 'clavier ouvert');
+    await o.capture('chat-clavier', true);
+    /* texte long : la barre grandit vers le haut, jusqu'à 5 lignes */
+    await o.ev('var c = document.getElementById("chat-input"); c.value = "ligne\\n".repeat(12); autoResize(c)'); await pause(80);
+    b = await barre();
+    egal([b.bas, b.haut, b.enBas, await o.ev('document.getElementById("chat-input").offsetHeight')], [500, 0, true, 128], 'texte long');
+    await o.capture('chat-clavier-long', true);
+    /* clavier fermé avec le bouton retour : le champ garde le focus */
+    await ecran(844); await pause(200);
+    b = await barre();
+    egal([b.bas, b.nav], [780, 'flex'], 'clavier fermé');
+    await o.ev(vider);
+    egal(await o.ev('document.getElementById("chat-input").offsetHeight'), 40, 'barre vide');
+    o.sansErreur();
+  });
+
+  await test('Clavier qui recouvre la page (iPhone, anciens Chrome) : même résultat, zoom ignoré', async () => {
+    await o.ev('window._vvd = Object.getOwnPropertyDescriptor(window, "visualViewport"); window._vv = { width: 390, height: 844, offsetTop: 0, offsetLeft: 0, scale: 1 }; Object.defineProperty(window, "visualViewport", { configurable: true, get: function() { return _vv; } }); clavierMaj(); ' + CHAT + '; ' + remplir);
+    try {
+      await o.ev('document.getElementById("chat-input").focus(); _vv.height = 500; _vv.offsetTop = 60; clavierMaj()'); await pause(80);
+      let b = await barre();
+      egal([b.bas, b.haut, b.nav, b.entete, b.enBas], [560, 0, 'none', 60, true], 'clavier ouvert, page décalée de 60 px');
+      await o.ev('document.getElementById("chat-input").blur(); _vv.height = 844; _vv.offsetTop = 0'); await pause(120);
+      b = await barre();
+      egal([b.bas, b.nav, b.entete], [780, 'flex', 0], 'clavier fermé');
+      await o.ev('document.getElementById("chat-input").focus(); _vv.height = 422; _vv.width = 195; _vv.scale = 2; clavierMaj()');
+      egal((await barre()).nav, 'flex', 'zoom à deux doigts');
+      await o.ev('_vv.scale = 1; _vv.width = 390; _vv.height = 790; clavierMaj()');
+      egal((await barre()).nav, 'flex', 'barre d\'adresse');
+    } finally { await o.ev('Object.defineProperty(window, "visualViewport", _vvd); clavierMaj(); ' + vider); await pause(100); }
+    o.sansErreur();
+  });
+
+  await test('Barre du chat : toucher un bouton garde le clavier, envoyer le ferme', async () => {
+    await o.ev(CHAT + '; document.getElementById("chat-input").focus()');
+    const pt = await o.ev('var r = document.getElementById("chat-web-btn").getBoundingClientRect(); [r.x + r.width / 2, r.y + r.height / 2]');
+    for (const type of ['mousePressed', 'mouseReleased']) await o.s('Input.dispatchMouseEvent', { type, x: pt[0], y: pt[1], button: 'left', clickCount: 1 });
+    egal(await o.ev('[document.activeElement.id, _webMode]'), ['chat-input', true], 'bouton internet');
+    o.ia.push(iaFlux('Réponse.'));
+    await o.ev('setWebMode(false); document.getElementById("chat-input").value = "Bonjour"; sendChat(); 1');
+    vrai(await o.ev('document.activeElement.id !== "chat-input"'), 'clavier encore ouvert après l\'envoi');
+    await o.attendre('!_chatBusy', 5000, 'pas de réponse');
     o.sansErreur();
   });
 

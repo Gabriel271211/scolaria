@@ -112,17 +112,42 @@ function navSync() {
 document.addEventListener('click', function() { setTimeout(navSync, 0); }, true);
 document.addEventListener('keyup', function(e) { if (e.key === 'Enter') setTimeout(navSync, 0); }, true);
 
-/* ── CLAVIER MOBILE ── */
-if (window.visualViewport) {
-  window.visualViewport.addEventListener('resize', onVVResize);
-  window.visualViewport.addEventListener('scroll', onVVResize);
+/* ── CLAVIER MOBILE ──
+   Clavier ouvert = un champ de texte est actif ET la zone visible a nettement rétréci. Alors body.clavier :
+   la barre du bas (#nav) disparaît et l'app occupe exactement la zone au-dessus du clavier (css/app.css).
+   Marche dans les deux cas : la page rétrécit elle-même (interactive-widget=resizes-content, Chrome Android)
+   ou le clavier la recouvre (iPhone, anciens navigateurs : --vv-haut / --vv-bas).
+   Aucune barre ne calcule sa position toute seule. */
+var CLAVIER_MIN = 120;   /* px : en dessous, c'est la barre d'adresse */
+var _clavPlein = {};   /* hauteur visible sans clavier, pour chaque largeur d'écran (téléphone droit / couché) */
+function clavierChamp() {
+  var a = document.activeElement;
+  if (!a) return null;
+  if (a.isContentEditable || a.tagName === 'TEXTAREA') return a;
+  return a.tagName === 'INPUT' && !/^(button|checkbox|radio|range|file|submit|reset|color|image)$/.test(a.type) ? a : null;
 }
-function onVVResize() {
-  const bar = document.getElementById('chat-bar');
-  if (!bar) return;
-  if (window.visualViewport.scale > 1.01) return;   /* zoom a deux doigts : ce n'est pas le clavier */
-  const offset = window.innerHeight - window.visualViewport.offsetTop - window.visualViewport.height;
-  bar.style.transform = 'translateY(-' + Math.max(0, offset) + 'px)';
+function clavierMaj() {
+  var vv = window.visualViewport; if (!vv) return;
+  var champ = clavierChamp(), b = document.body, ouvert = b.classList.contains('clavier');
+  if (vv.scale > 1.01 && champ) return;   /* zoom à deux doigts : ce n'est pas le clavier */
+  var h = vv.height * vv.scale, larg = Math.round(vv.width * vv.scale);
+  /* téléphone tourné pendant l'écriture : hauteur pleine encore inconnue, on part de la taille de l'écran */
+  if (!_clavPlein[larg] && ouvert) _clavPlein[larg] = screen.height * .8;
+  _clavPlein[larg] = Math.max(_clavPlein[larg] || 0, h);
+  var on = !!champ && _clavPlein[larg] - h > CLAVIER_MIN;
+  b.style.setProperty('--vv-haut', (on ? Math.round(vv.offsetTop) : 0) + 'px');
+  b.style.setProperty('--vv-bas', (on ? Math.max(0, Math.round(window.innerHeight - vv.offsetTop - vv.height)) : 0) + 'px');
+  if (on === ouvert) return;
+  b.classList.toggle('clavier', on);
+  /* le champ actif reste visible (le chat et Mes cours placent le leur eux-mêmes) */
+  if (on && champ.id !== 'chat-input' && !champ.closest('#mc-panel')) champ.scrollIntoView({ block: 'nearest' });
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', clavierMaj);
+  window.visualViewport.addEventListener('scroll', clavierMaj);
+  document.addEventListener('focusin', clavierMaj);
+  document.addEventListener('focusout', function() { setTimeout(clavierMaj, 60); });   /* on passe peut-être à un autre champ */
+  clavierMaj();
 }
 
 /* ══ UTILITAIRES ══ */

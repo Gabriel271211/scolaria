@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#4F46E5">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -540,7 +540,8 @@
         <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
       </button>
       </div>
-      <div class="chat-input-row">
+      <!-- mousedown bloqué : toucher un bouton ne ferme pas le clavier -->
+      <div class="chat-input-row" onmousedown="chatGardeClavier(event)">
         <button class="chat-photo" onclick="document.getElementById('chat-photo-inp').click()" aria-label="Ajouter une photo">
           <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
         </button>
@@ -548,9 +549,9 @@
         <button class="chat-photo chat-web" id="chat-web-btn" onclick="toggleWebSearch()" aria-label="Chercher sur internet" aria-pressed="false" title="Chercher sur internet">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
         </button>
-        <textarea id="chat-input" placeholder="Pose ta question..." rows="1"
+        <textarea id="chat-input" placeholder="Pose ta question..." rows="1" enterkeyhint="send" aria-label="Ta question"
           oninput="autoResize(this)" onkeydown="chatKey(event)"></textarea>
-        <button class="chat-send" onclick="sendChat()">
+        <button class="chat-send" onclick="sendChat()" aria-label="Envoyer">
           <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         </button>
       </div>

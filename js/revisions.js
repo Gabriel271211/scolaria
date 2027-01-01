@@ -164,7 +164,7 @@ async function revStart() {
     var ficheDepth = {
       express: 'FICHE EXPRESS : les 3 sections les plus utiles, 2 ou 3 puces chacune.',
       normal:  'FICHE NORMALE : 4 ou 5 sections, 3 à 5 puces chacune. Tout ce qu\'il faut savoir pour le contrôle.',
-      complet: 'FICHE COMPLÈTE : 5 à 7 sections, 4 à 7 puces chacune, avec les détails, un exemple développé étape par étape, les exceptions et les pièges.'
+      complet: 'FICHE COMPLÈTE : 5 à 7 sections, 4 à 7 puces chacune, avec les détails' + (/^(Maths|Physique-Chimie|NSI)$/.test(detectMat(topic || cours)) ? ', un exemple résolu étape par étape' : '') + ' et les pièges.'
     };
     prompt = 'Fais une fiche de révision ' + (cours ? 'basée UNIQUEMENT sur le cours ci-dessous' : surQuoi) + '.\n' +
       (ficheDepth[dur] || ficheDepth.normal) + (cours ? '\n\nCOURS :\n' + cours : '');

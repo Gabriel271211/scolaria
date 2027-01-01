@@ -1955,6 +1955,24 @@ async function testsNavigateur(nav, base) {
     o.sansErreur();
   });
 
+  await test('IA : repères d\'histoire vérifiés envoyés pour le bon sujet seulement', async () => {
+    const r = await o.ev('["la Révolution française", "Verdun", "la Résistance en France", "Napoléon III", "la Ve République", "la révolution industrielle", "la résistance électrique", "le théorème de Thalès", "les volcans", "Explique la poésie de la Résistance"].map(function(t) { return (histReperes(t).match(/\\n([^:]+) :/) || ["", ""])[1]; })');
+    egal(r, ['RÉVOLUTION FRANÇAISE', 'PREMIÈRE GUERRE MONDIALE', 'SECONDE GUERRE MONDIALE', 'FRANCE DE 1815 À 1914', 'FRANCE DEPUIS 1944', '', '', '', '', '']);
+    await allerRev(); o.ia.push(iaTexte(FICHE)); o.appelsIA = [];
+    await o.ev('revPickType("fiche"); revCurDur = "complet"; document.getElementById("rev-topic").value = "la Révolution française"; revStart()');
+    const e = envoye();
+    vrai(/ministre de la Justice en 1792/.test(e.sys) && !/étape par étape/.test(e.user), 'fiche complète d\'histoire');
+    vrai((e.sys.length + e.user.length) / 3.5 + e.max < 8000, 'trop gros');
+    await o.ev('revCurDur = "express"; 1'); await allerRev(); await videRev();
+    /* deux thèmes et un cours entier : toujours sous la limite Groq */
+    o.ia.push(iaTexte(FICHE)); o.appelsIA = [];
+    await o.ev('revDepuisCours("De la Révolution à Napoléon", "Le 14 juillet 1789, Paris se soulève. ".repeat(300), "fiche"); revCurDur = "complet"; revStart()');
+    const g = envoye();
+    vrai((g.sys.length + g.user.length) / 3.5 + g.max < 8000, 'trop gros avec un cours : ' + Math.round((g.sys.length + g.user.length) / 3.5 + g.max));
+    await o.ev('revOublierCours(); revCurDur = "express"; 1'); await allerRev(); await videRev();
+    o.sansErreur();
+  });
+
   await test('IA : fiche complète avec un cours entier → sous la limite Groq de 8 000 jetons', async () => {
     await allerRev(); o.ia.push(iaTexte(FICHE)); o.appelsIA = [];
     await o.ev('revDepuisCours("Les volcans", "Le magma remonte vers la surface. ".repeat(300), "fiche"); revCurDur = "complet"; revStart()');

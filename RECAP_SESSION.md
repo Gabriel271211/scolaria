@@ -40,6 +40,7 @@
 | App bloquée sur le logo sans réseau (21 oct. 2026) : ouverture immédiate en mode avion, jamais plus de 8 s d'attente du cloud, service worker qui sert la copie en cache si le réseau ne répond pas en 4 s | ✅ |
 | **Annales : accents** remis dans les 280 énoncés (audit n° 52 ; nombres et corrections inchangés) | ✅ |
 | **Audit de déc. 2026, lot 1 : protéger les données** : fusion entre appareils, cloud en panne ou lent, deux élèves sur un téléphone, import de photos, fermeture rapide, réinitialisation, mémoire pleine | ✅ |
+| **Qualité de l'IA** (janv. 2027) : consignes réécrites (chat, fiches, flashcards, interros, quiz vocal, planning), bon programme pour chaque sujet, plus de réflexion en maths et physique, tableaux dans les fiches, QCM mélangés | ✅ |
 | **Tests automatiques** (21 oct. 2026) : `node tests/run.mjs`, 90 tests en ~1 min (code, démarrage dont mode avion + session expirée, synchro sans perte, chaque fenêtre + bouton retour, chat/correcteur/limites IA simulés, fonctions). Vérifiés : 4 bugs introduits exprès ont tous été détectés | ✅ |
 | **Gros fichier découpé** (21 oct. 2026) : `scolaria-home-v2.html` (8 760 lignes) → HTML (1 184 lignes) + `css/app.css` + 15 fichiers `js/` par fonctionnalité, sans build. JS et CSS identiques à l'original (vérifié), mêmes captures d'écran au pixel près (21/24, les 3 autres = citation aléatoire / animation), 86 tests ✅. Service worker : précache tout ou rien + jamais deux versions mélangées | ✅ |
 

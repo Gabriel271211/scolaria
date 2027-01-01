@@ -231,17 +231,17 @@ async function vcGenPlan(id) {
   var dates = vcRevDates(c.date);
   var box = document.getElementById('vc-plan-box');
   if (box) box.innerHTML = '<div class="rev-loading" style="padding:34px 20px"><div class="rev-spin"></div><div class="rev-loading-txt">ScolarIA prépare ton planning…</div></div>';
-  var prompt = 'Planning de revision pour un controle de ' + c.mat + ' le ' + vcLongDate(c.date) + '.\n' +
+  var prompt = 'Planning de révision pour un contrôle de ' + c.mat + ' le ' + vcLongDate(c.date) + '.\n' +
     (c.sujets.length > 1
-      ? 'Le controle porte sur PLUSIEURS sujets : ' + c.sujets.join(' ; ') + '. Repartis-les intelligemment sur les jours (les plus difficiles en premier) et termine par une revision qui melange tout.\n'
-      : c.sujets.length === 1 ? 'Sujet du controle : ' + c.sujets[0] + '.\n' : 'Sujet : le chapitre en cours de ' + c.mat + '.\n') +
-    'Il y a exactement ' + dates.length + ' jour(s) de revision : ' + dates.map(function(y, i) { return 'JOUR ' + (i + 1) + ' = ' + vcLongDate(y); }).join(', ') + '.\n' +
-    (dates.length > 1 ? 'Le dernier jour = revision generale et auto-test, pas de nouvelle notion.\n' : 'Un seul jour : va a l essentiel (notions cles, methodes, un exercice type).\n') +
-    'FORMAT EXACT, rien avant ni apres :\nJOUR 1 | titre court\n- tache precise\n- tache precise\n\nJOUR 2 | titre court\n- ...\n' +
-    '2 a 4 taches concretes par jour (15 mots max chacune : apprendre les definitions de..., refaire l exercice type sur..., 10 flashcards sur...).';
+      ? 'Le contrôle porte sur PLUSIEURS sujets : ' + c.sujets.join(' ; ') + '. Répartis-les sur les jours (les plus difficiles en premier) et termine par une révision qui mélange tout.\n'
+      : c.sujets.length === 1 ? 'Sujet du contrôle : ' + c.sujets[0] + '.\n' : 'Sujet : le chapitre en cours de ' + c.mat + '.\n') +
+    'Il y a exactement ' + dates.length + ' jour(s) de révision : ' + dates.map(function(y, i) { return 'JOUR ' + (i + 1) + ' = ' + vcLongDate(y); }).join(', ') + '.\n' +
+    (dates.length > 1 ? 'Chaque jour commence par se tester, sans regarder, sur ce qui a été vu la veille. Le dernier jour = révision générale et auto-test, pas de nouvelle notion.\n' : 'Un seul jour : va à l\'essentiel (notions clés, méthodes, un exercice type).\n') +
+    'FORMAT EXACT, rien avant ni après :\nJOUR 1 | titre court\n- tâche précise\n- tâche précise\n\nJOUR 2 | titre court\n- ...\n' +
+    '2 à 4 tâches par jour, réalisables en 30 à 45 minutes en tout. 15 mots maximum chacune, et chaque tâche nomme la notion exacte du sujet (apprendre la définition de…, refaire un exercice sur…, 10 flashcards sur…).';
   try {
     /* callGroq leve une erreur si la reponse est vide : jamais de planning "" */
-    var reply = await callGroq([{ role: 'system', content: SCOLARIA_SYSTEM }, { role: 'user', content: prompt }], 1400, { niveau: 'revision' });
+    var reply = await callGroq([{ role: 'system', content: IA_BASE }, { role: 'user', content: prompt }], 1400, { niveau: 'revision', sujet: c.mat + ' ' + c.sujets.join(' ') });
     delete _vcGen[id];
     c = vcGet(id); if (!c) return;
     c.plan = vcParsePlan(reply, dates) || reply;

@@ -325,8 +325,15 @@ function parseFicheV2(text, topic) {
         }).join('') + '</ul>';
       ulItems = [];
     }
+    /* tableaux et code : meme rendu que dans le chat (avant : barres | affichees telles quelles) */
+    var bloc = [], code = false;
+    function flushBloc() { if (bloc.length) html += mdToHtml(bloc.join('\n')); bloc = []; }
     ls.forEach(function(ln) {
       var t = ln.trim();
+      if (/^```/.test(t)) { if (!code) { flushUl(); flushBloc(); } bloc.push(t); code = !code; if (!code) flushBloc(); return; }
+      if (code) { bloc.push(ln); return; }
+      if (/^\|.+\|$/.test(t)) { flushUl(); bloc.push(t); return; }
+      flushBloc();
       if (!t) { flushUl(); return; }
       if (/^[•\-→▸\*]\s+/.test(t)) {
         ulItems.push(fmtB(t.replace(/^[•\-→▸\*]\s+/, '')));
@@ -341,7 +348,7 @@ function parseFicheV2(text, topic) {
         html += '<div style="margin-bottom:3px;font-size:13px">' + fmtB(t) + '</div>';
       }
     });
-    flushUl();
+    flushUl(); flushBloc();
     return html;
   }
 
@@ -484,6 +491,17 @@ function cqParse(text) {
   });
 }
 
+/* L'IA met trop souvent la bonne reponse a la meme lettre : on melange les choix.
+   Sauf si un choix parle des autres (« A et B », « toutes les reponses »). */
+function cqMelange(q) {
+  if (!q.opts.length || q.opts.some(function(o) { return /\b(?:[A-D] et [A-D]|toutes|tous les choix|aucune? |ci-dessus|les deux)\b/i.test(o + ' '); })) return q;
+  var bonne = q.opts[q.bon], o = q.opts.slice();
+  for (var i = o.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = o[i]; o[i] = o[j]; o[j] = t; }
+  q.opts = o; q.bon = o.indexOf(bonne);
+  q.a = cqLettre(q.bon) + '. ' + bonne;
+  return q;
+}
+
 /* Renvoie false si les questions n'ont pas pu etre preparees */
 async function cqStart(args, el, demande) {
   if (_cqPrep) { el.remove(); toast('Attends, je prépare tes questions…'); return true; }
@@ -501,13 +519,15 @@ async function cqStart(args, el, demande) {
   /* args.cours : texte d'un cours de l'eleve (Mes cours) -> questions UNIQUEMENT sur ce cours */
   var surCours = args.cours ? 'Les questions portent UNIQUEMENT sur ce cours de l\'élève :\n"""\n' + String(args.cours).slice(0, 6000) + '\n"""\n' : '';
   var prompt = surCours + 'Prépare une interrogation de ' + nb + ' questions sur « ' + sujet + ' » : ' + consigne + '.\n' +
-    'Du plus simple au plus difficile, sur l\'essentiel de ce qui tombe en contrôle. Réponses courtes et exactes, une seule bonne réponse par QCM.\n' +
+    'Du plus simple au plus difficile, sur l\'essentiel de ce qui tombe en contrôle. Réponses courtes et exactes. Chaque question porte sur un point différent et se comprend seule.\n' +
+    'QCM : une seule bonne réponse ; les mauvais choix sont crédibles (erreurs fréquentes des élèves), de même longueur que la bonne réponse. Jamais « toutes les réponses » ni « aucune ». Vérifie chaque réponse avant d\'écrire.\n' +
     'FORMAT EXACT, rien d\'autre :\nQ: question\nA) choix\nB) choix\nC) choix\nD) choix\nR: lettre de la bonne réponse\n\n' +
     'ou, pour une question ouverte :\nQ: question\nR: réponse attendue (courte ; si plusieurs réponses sont justes, donnes-en 2 ou 3 séparées par « ; »)';
   try {
-    var txt = await callGroq([{ role: 'system', content: SCOLARIA_SYSTEM }, { role: 'user', content: prompt }], 1600, { niveau: 'revision' });
+    var txt = await callGroq([{ role: 'system', content: IA_BASE }, { role: 'user', content: prompt }], 1600,
+      { niveau: 'revision', sujet: detectMat(sujet) ? sujet : sujet + ' ' + String(args.cours || '') });
     if (conv !== _chatConv) return true;   /* « Nouveau chat » entre-temps */
-    var qs = cqParse(txt).slice(0, nb);
+    var qs = cqParse(txt).slice(0, nb).map(cqMelange);
     if (qs.length < 2) throw new Error('Je n\'ai pas réussi à préparer les questions, réessaie.');
     _cq = { sujet: sujet, qs: qs, i: 0, score: 0, ratees: [], nonCorrigees: 0, attente: false, el: null };
     _cqLast = { sujet: sujet, nb_questions: nb, format: format };
@@ -769,14 +789,16 @@ async function _sendChat(input, text, conv) {
       sMsgs.push({ role: 'system', content: CHAT_TOOL_HINT });
       sMsgs.push({ role: 'user', content: text });
       var gotText = false;
-      var forcer = CQ_DEMANDE.test(text);
+      var forcer = CQ_DEMANDE.test(text), sujet = chatSujet(text, chatHistory);
+      var optsIA = { tools: CHAT_TOOLS, toolChoice: forcer ? { type: 'function', function: { name: 'lancer_interrogation' } } : 'auto',
+        sujet: sujet, effort: forcer ? 'low' : chatEffort(sujet) };
       var out = await callGroqStream(sMsgs, function(full){
         if (conv !== _chatConv) return;
         if (!gotText) { gotText = true; thinking.classList.remove('thinking'); thinking.style.maxWidth = '100%'; }
         var enBas = chatEnBas(msgs);
         thinking.innerHTML = chatMd(full);
         if (enBas) msgs.scrollTop = msgs.scrollHeight;
-      }, undefined, { tools: CHAT_TOOLS, toolChoice: forcer ? { type: 'function', function: { name: 'lancer_interrogation' } } : 'auto' });
+      }, undefined, optsIA);
       if (conv !== _chatConv) return;
       /* L'IA a decide d'utiliser l'outil d'interrogation */
       var tool = out.toolCalls.filter(function(c){ return c.name === 'lancer_interrogation'; })[0];
@@ -789,17 +811,21 @@ async function _sendChat(input, text, conv) {
       updateHomeStats();
       var enBas2 = chatEnBas(msgs);
       if (reply.indexOf('##FICHE##') !== -1) chatAfficherReponse(thinking, reply, text);
-      else thinking.innerHTML = chatMd(reply);
+      else thinking.innerHTML = chatMd(reply) + (optsIA.coupee ? '<p><em>Réponse coupée, elle était trop longue. Écris « continue » pour avoir la suite.</em></p>' : '');
       if (enBas2) msgs.scrollTop = msgs.scrollHeight;
       return;
     }
 
     /* ── Fiche / flashcards : réponse en une fois ── */
-    var groqMsgs = [{ role: 'system', content: SCOLARIA_SYSTEM }];
+    /* memes consignes que dans Revisions (sections de la matiere, regles des cartes) */
+    var sujetF = chatSujet(text, chatHistory), veutFiche = /\bfiches?\b/i.test(text);
+    var optsF = { niveau: 'revision', sujet: sujetF };
+    var groqMsgs = [{ role: 'system', content: veutFiche ? buildFicheSys(detectMat(sujetF)) : IA_BASE + '\n\n' + FLASH_REGLES + 'Sans nombre demandé : 10 cartes.' }];
     chatHistIA(12).forEach(function(h){ groqMsgs.push(h); });
     groqMsgs.push({ role: 'user', content: text });
-    reply = await callGroq(groqMsgs, undefined, { niveau: 'revision' });
+    reply = await callGroq(groqMsgs, undefined, optsF);
     if (conv !== _chatConv) return;
+    if (optsF.coupee && veutFiche) toast(IA_COUPEE_TOAST, 5000);
 
     chatHistory.push({ role: 'user', content: text });
     chatHistory.push({ role: 'assistant', content: reply });

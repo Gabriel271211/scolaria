@@ -1920,6 +1920,119 @@ async function testsNavigateur(nav, base) {
     egal(o.appelsIA[1].payload.messages[0].content, 'SYS', 'avec noNiveau');
   });
 
+  /* ── Qualité de l'IA (janv. 2027) ── */
+  const TABLEAU = '| Question | Réponse |\n| --- | --- |\n| Q1 | r1 |\n| Q2 | r2 |';
+  const envoye = () => { const m = o.appelsIA[0].payload; return { sys: m.messages[0].content, user: m.messages[m.messages.length - 1].content, effort: m.reasoning_effort, max: m.max_tokens }; };
+
+  await test('IA : le programme envoyé est celui du sujet, pas celui des consignes', async () => {
+    for (const [sujet, attendu] of [['la Révolution française', 'HISTOIRE-GÉOGRAPHIE'], ['les volcans', 'SVT'], ['le théorème de Thalès', 'MATHS']]) {
+      for (const type of ['flashcards', 'fiche', 'quiz', 'resume']) {
+        await allerRev();
+        o.ia.push(iaTexte(type === 'flashcards' ? TABLEAU : type === 'fiche' ? FICHE : 'ok')); o.appelsIA = [];
+        await o.ev('revPickType("' + type + '"); document.getElementById("rev-topic").value = ' + JSON.stringify(sujet) + '; revStart()');
+        const m = envoye().sys.match(/PROGRAMME OFFICIEL DE (.+?) EN /);
+        egal(m && m[1], attendu, sujet + ' / ' + type);
+      }
+      o.ia.push(iaTexte(TABLEAU)); o.appelsIA = [];
+      await o.ev('openVocalQuiz(); document.getElementById("vq-topic").value = ' + JSON.stringify(sujet) + '; startVQ()');
+      vrai(envoye().sys.includes('PROGRAMME OFFICIEL DE ' + attendu), 'quiz vocal : ' + sujet);
+      await o.ev('closeVocalQuiz()');
+    }
+    /* sujet non reconnu : pas de programme d'une matière au hasard */
+    await allerRev(); o.ia.push(iaTexte(TABLEAU)); o.appelsIA = [];
+    await o.ev('revPickType("flashcards"); document.getElementById("rev-topic").value = "Verdun"; revStart()');
+    vrai(!/PROGRAMME OFFICIEL DE/.test(envoye().sys), 'Verdun : programme au hasard');
+    await allerRev(); await videRev();
+    o.sansErreur();
+  });
+
+  await test('IA : fiche d\'histoire → noms français et rôle exact des personnages demandés', async () => {
+    await allerRev(); o.ia.push(iaTexte(FICHE)); o.appelsIA = [];
+    await o.ev('revPickType("fiche"); document.getElementById("rev-topic").value = "la Révolution française"; revStart()');
+    const e = envoye();
+    vrai(/jamais un nom anglais/.test(e.sys) && /rôle exact de chacun/.test(e.sys) && /Relis chaque date/.test(e.sys), 'consignes d\'histoire');
+    await allerRev(); await videRev();
+    o.sansErreur();
+  });
+
+  await test('IA : repères d\'histoire vérifiés envoyés pour le bon sujet seulement', async () => {
+    const r = await o.ev('["la Révolution française", "Verdun", "la Résistance en France", "Napoléon III", "la Ve République", "la révolution industrielle", "la résistance électrique", "le théorème de Thalès", "les volcans", "Explique la poésie de la Résistance"].map(function(t) { return (histReperes(t).match(/\\n([^:]+) :/) || ["", ""])[1]; })');
+    egal(r, ['RÉVOLUTION FRANÇAISE', 'PREMIÈRE GUERRE MONDIALE', 'SECONDE GUERRE MONDIALE', 'FRANCE DE 1815 À 1914', 'FRANCE DEPUIS 1944', '', '', '', '', '']);
+    await allerRev(); o.ia.push(iaTexte(FICHE)); o.appelsIA = [];
+    await o.ev('revPickType("fiche"); revCurDur = "complet"; document.getElementById("rev-topic").value = "la Révolution française"; revStart()');
+    const e = envoye();
+    vrai(/ministre de la Justice en 1792/.test(e.sys) && !/étape par étape/.test(e.user), 'fiche complète d\'histoire');
+    vrai((e.sys.length + e.user.length) / 3.5 + e.max < 8000, 'trop gros');
+    await o.ev('revCurDur = "express"; 1'); await allerRev(); await videRev();
+    /* deux thèmes et un cours entier : toujours sous la limite Groq */
+    o.ia.push(iaTexte(FICHE)); o.appelsIA = [];
+    await o.ev('revDepuisCours("De la Révolution à Napoléon", "Le 14 juillet 1789, Paris se soulève. ".repeat(300), "fiche"); revCurDur = "complet"; revStart()');
+    const g = envoye();
+    vrai((g.sys.length + g.user.length) / 3.5 + g.max < 8000, 'trop gros avec un cours : ' + Math.round((g.sys.length + g.user.length) / 3.5 + g.max));
+    await o.ev('revOublierCours(); revCurDur = "express"; 1'); await allerRev(); await videRev();
+    o.sansErreur();
+  });
+
+  await test('IA : fiche complète avec un cours entier → sous la limite Groq de 8 000 jetons', async () => {
+    await allerRev(); o.ia.push(iaTexte(FICHE)); o.appelsIA = [];
+    await o.ev('revDepuisCours("Les volcans", "Le magma remonte vers la surface. ".repeat(300), "fiche"); revCurDur = "complet"; revStart()');
+    const e = envoye();
+    /* ~3,5 caractères par jeton en français */
+    vrai((e.sys.length + e.user.length) / 3.5 + e.max < 8000, 'trop gros : ' + Math.round((e.sys.length + e.user.length) / 3.5) + ' + ' + e.max);
+    await o.ev('revOublierCours(); revCurDur = "express"; 1'); await allerRev(); await videRev();
+    o.sansErreur();
+  });
+
+  await test('Chat : consignes de chaque demande, réflexion en maths, suite de conversation', async () => {
+    const dire2 = async (texte, rep) => {
+      o.ia.push(rep); o.appelsIA = [];
+      await o.ev('document.getElementById("chat-input").value = ' + JSON.stringify(texte) + '; sendChat()');
+      return envoye();
+    };
+    await o.ev('newChat()');
+    let e = await dire2('Explique-moi le théorème de Pythagore', iaFlux('Voici.'));
+    vrai(!e.sys.includes('##FICHE##') && /TA FAÇON D'EXPLIQUER/.test(e.sys), 'consignes du chat');
+    egal(e.effort, 'medium', 'réflexion en maths');
+    e = await dire2('explique autrement', iaFlux('Autrement.'));
+    egal([e.effort, /PROGRAMME OFFICIEL DE MATHS/.test(e.sys)], ['medium', true], 'suite de la conversation');
+    e = await dire2('fais une fiche là-dessus', iaTexte(FICHE));
+    vrai(/##FICHE##/.test(e.sys) && /Exemple résolu/.test(e.sys), 'sections de maths dans la fiche du chat');
+    e = await dire2('des flashcards sur la photosynthèse', iaTexte(TABLEAU));
+    vrai(/RÈGLES DES FLASHCARDS/.test(e.sys) && /PROGRAMME OFFICIEL DE SVT/.test(e.sys), 'flashcards du chat');
+    e = await dire2('C\'est quoi la Révolution française ?', iaFlux('1789.'));
+    egal(e.effort, 'low', 'pas de réflexion en plus en histoire');
+    egal(await o.ev('["Parle-moi de la techno", "Et pourquoi ?"].map(function(t) { return chatSujet(t, [{ role: "user", content: "le théorème de Thalès" }]); })'),
+      ['Parle-moi de la techno', 'le théorème de Thalès'], 'nouveau sujet / suite');
+    await o.ev('newChat()'); await videRev();
+    o.sansErreur();
+  });
+
+  await test('Chat : une réponse coupée faute de place est signalée', async () => {
+    const coupe = iaFlux('Une longue explication');
+    coupe.body = coupe.body.replace('data: [DONE]', 'data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'length' }] }) + '\n\ndata: [DONE]');
+    for (const [rep, attendu] of [[coupe, true], [iaFlux('Une explication finie'), false]]) {
+      o.ia.push(rep);
+      await o.ev('newChat(); document.getElementById("chat-input").value = "Explique la poésie"; sendChat()');
+      egal(await o.ev('/Réponse coupée/.test(document.getElementById("chat-msgs").textContent)'), attendu);
+    }
+    vrai(!(await o.ev('/Réponse coupée/.test(JSON.stringify(chatHistory))')), 'note envoyée à l\'IA');
+    await o.ev('newChat()');
+    o.sansErreur();
+  });
+
+  await test('QCM : choix mélangés, la bonne réponse reste la bonne', async () => {
+    const r = await o.ev('(function() { var pos = {}, ok = true; for (var i = 0; i < 200; i++) { var q = cqMelange(cqParse("Q: Capitale ?\\nA) Lyon\\nB) Paris\\nC) Nice\\nD) Lille\\nR: B")[0]); pos[q.bon] = 1; ok = ok && q.opts[q.bon] === "Paris" && q.a === "ABCD".charAt(q.bon) + ". Paris"; } return [Object.keys(pos).length, ok]; })()');
+    egal(r, [4, true]);
+    egal(await o.ev('cqMelange(cqParse("Q: ?\\nA) un\\nB) deux\\nC) A et B\\nR: C")[0]).opts'), ['un', 'deux', 'A et B'], 'choix qui parle des autres');
+  });
+
+  await test('Fiche : tableaux et code bien affichés, flashcard en double retirée', async () => {
+    const r = await o.ev('(function() { var d = document.createElement("div"); d.innerHTML = parseFicheV2("##FICHE##\\nTITRE:T\\nMATIERE:anglais\\nSECTION:Conjugaison\\n• avant\\n| I | am |\\n| --- | --- |\\n| you | <b>are</b> |\\n• après\\nSECTION:Code\\n```\\nif a:\\n    b()\\n```\\n##FINFICHE##", "T");' +
+      'return [d.querySelectorAll("table tr").length, d.querySelectorAll("table b").length, d.querySelectorAll("li").length, d.querySelector("pre").textContent, /\\|/.test(d.textContent)]; })()');
+    egal(r, [2, 0, 2, 'if a:\n    b()', false]);
+    egal(await o.ev('parseFlashCards("| Question | Réponse |\\n| --- | --- |\\n| A ? | 1 |\\n| a ? | 1 |\\n| B ? | 2 |", 10).length'), 2);
+  });
+
   if (groupe(G_FONCTIONS)) await testsFonctions(o);
   await o.fermer();
 }

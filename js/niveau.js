@@ -175,6 +175,37 @@ function progMatiereBloc(c, sujet) {
     (pm.pas ? 'PAS ENCORE AU PROGRAMME EN ' + c.toUpperCase() + ' : ' + pm.pas + '.\n' : '');
 }
 
+/* Dates et roles sur lesquels l'IA se trompait (« Danton, premier ministre », « 12 juillet : l'Assemblee
+   decide de... »). Envoyes seulement quand le sujet en parle (2 themes au plus). Motifs sans accents.
+   Une date ajoutee ici doit etre verifiee : l'IA la recopie telle quelle. */
+var HIST_REPERES = [
+  ['revolution francaise|1789|bastille|etats generaux|robespierre|danton|marat|jacobins?|girondins?|sans.culottes?|la terreur|directoire|thermidor|nuit du 4 aout|valmy|louis xvi', 'RÉVOLUTION FRANÇAISE : 5 mai 1789 ouverture des États généraux ; 17 juin Assemblée nationale ; 20 juin serment du Jeu de paume ; 14 juillet prise de la Bastille (les Parisiens y cherchent de la poudre ; 7 prisonniers) ; nuit du 4 août abolition des privilèges ; 26 août Déclaration des droits de l’homme et du citoyen ; septembre 1791 Constitution, monarchie constitutionnelle ; 10 août 1792 chute de la monarchie ; 20 septembre 1792 victoire de Valmy ; 21-22 septembre 1792 abolition de la royauté, Ire République ; 21 janvier 1793 exécution de Louis XVI ; 1793-1794 Terreur ; 9 thermidor an II (27 juillet 1794) chute de Robespierre ; 1795-1799 Directoire (toujours la République) ; 18 brumaire an VIII (9 novembre 1799) coup d’État de Bonaparte. Rôles : Robespierre, député, membre le plus influent du Comité de salut public ; Danton, ministre de la Justice en 1792, puis membre du premier Comité de salut public, guillotiné le 5 avril 1794 ; Marat, journaliste et député, assassiné le 13 juillet 1793'],
+  ['napoleon(?! iii)|bonaparte|premier empire|empire napoleonien|consulat|code civil|austerlitz|waterloo', 'CONSULAT ET EMPIRE : 9 novembre 1799 coup d’État, Bonaparte Premier consul ; 1800 préfets, Banque de France ; 1802 lycées, Légion d’honneur, consul à vie ; mars 1804 Code civil ; 2 décembre 1804 sacre de Napoléon Ier ; 2 décembre 1805 Austerlitz ; 1812 campagne de Russie ; 1814 abdication ; 1815 Cent-Jours, défaite de Waterloo (18 juin) ; 1814-1815 congrès de Vienne'],
+  ['(?:ii|iii|deuxieme|troisieme|2e|3e|iie|iiie) republique|second empire|napoleon iii|revolution de 1848|1848|1830|trois glorieuses|restauration|monarchie de juillet|commune de paris|dreyfus|jules ferry|schoelcher|loi de 1905|suffrage universel', 'FRANCE DE 1815 À 1914 : 1815-1848 monarchie constitutionnelle ; juillet 1830 Trois Glorieuses ; février 1848 IIe République, suffrage universel MASCULIN ; 27 avril 1848 abolition de l’esclavage (Victor Schœlcher) ; 2 décembre 1851 coup d’État de Louis-Napoléon Bonaparte ; 1852-1870 Second Empire ; 4 septembre 1870 proclamation de la République ; mars-mai 1871 Commune de Paris ; 1881-1882 lois Ferry (école gratuite, laïque, obligatoire) ; 1894-1906 affaire Dreyfus (« J’accuse » de Zola, 1898) ; 9 décembre 1905 séparation des Églises et de l’État'],
+  ['premiere guerre mondiale|grande guerre|14.18|1914|1917|1918|verdun|poilus?|tranchees?|traite de versailles|genocide armenien|genocide des armeniens|clemenceau', 'PREMIÈRE GUERRE MONDIALE : 28 juin 1914 attentat de Sarajevo ; août 1914 début de la guerre ; septembre 1914 bataille de la Marne ; à partir de 1915 génocide des Arméniens ; février-décembre 1916 Verdun ; juillet-novembre 1916 la Somme ; 1917 révolutions russes, entrée en guerre des États-Unis (avril) ; 11 novembre 1918 armistice ; 28 juin 1919 traité de Versailles. Rôles : Clemenceau, président du Conseil à partir de novembre 1917 ; Foch, commandant en chef des Alliés en 1918 ; Pétain, général à Verdun'],
+  ['totalitar[a-z]*|nazi|nazisme|hitler|staline|stalinien|stalinisme|lenine|urss|mussolini|fascisme|lois de nuremberg|front populaire|collectivisation', 'RÉGIMES DE L’ENTRE-DEUX-GUERRES : octobre 1917 Lénine et les bolcheviks au pouvoir ; 1922 création de l’URSS, Mussolini au pouvoir en Italie ; 1924 mort de Lénine, puis Staline s’impose (jusqu’en 1953) ; 1929 collectivisation forcée ; 1936-1938 Grande Terreur ; 30 janvier 1933 Hitler chancelier (nommé, pas élu à ce poste) ; 1935 lois de Nuremberg ; 1936 Front populaire en France (Léon Blum) ; 9-10 novembre 1938 Nuit de cristal'],
+  ['seconde guerre mondiale|deuxieme guerre mondiale|2e guerre mondiale|39.45|1939|1940|1942|1944|debarquement|shoah|genocide des juifs|auschwitz|vichy|petain|jean moulin|la resistance|collaboration|stalingrad|hiroshima|18 juin', 'SECONDE GUERRE MONDIALE : 1er septembre 1939 invasion de la Pologne ; 18 juin 1940 appel du général de Gaulle ; 22 juin 1940 armistice ; 10 juillet 1940 pleins pouvoirs à Pétain, régime de Vichy ; juin 1941 invasion de l’URSS ; 7 décembre 1941 Pearl Harbor ; janvier 1942 conférence de Wannsee ; 16-17 juillet 1942 rafle du Vél’ d’Hiv ; février 1943 fin de Stalingrad ; 27 mai 1943 Conseil national de la Résistance (Jean Moulin) ; 6 juin 1944 débarquement de Normandie ; 25 août 1944 libération de Paris ; 27 janvier 1945 libération d’Auschwitz ; 8 mai 1945 capitulation allemande ; 6 et 9 août 1945 Hiroshima et Nagasaki ; 2 septembre 1945 capitulation du Japon. Génocide : environ 6 millions de Juifs assassinés, et aussi les Tsiganes'],
+  ['guerre froide|mur de berlin|crise de cuba|cuba|berlin|rideau de fer|bipolaire|otan|pacte de varsovie|truman|jdanov|gorbatchev', 'GUERRE FROIDE : 1947 doctrines Truman et Jdanov ; 1948-1949 blocus de Berlin ; 1949 OTAN, naissance de la RFA et de la RDA ; 1950-1953 guerre de Corée ; 1955 pacte de Varsovie ; 13 août 1961 construction du mur de Berlin ; octobre 1962 crise de Cuba (Kennedy, Khrouchtchev) ; 1985 Gorbatchev au pouvoir ; 9 novembre 1989 chute du mur ; 3 octobre 1990 réunification allemande ; décembre 1991 fin de l’URSS'],
+  ['decolonisation|guerre d.algerie|guerre d.indochine|independance de l.(?:inde|algerie)|bandung|dien bien phu|gandhi|tiers.monde', 'DÉCOLONISATION : 15 août 1947 indépendance de l’Inde, partition avec le Pakistan ; 1946-1954 guerre d’Indochine (Diên Biên Phu, mai 1954) ; 1er novembre 1954 début de la guerre d’Algérie ; avril 1955 conférence de Bandung ; 1956 indépendance du Maroc et de la Tunisie ; 1960 indépendance de nombreux pays d’Afrique subsaharienne ; 18 mars 1962 accords d’Évian ; 5 juillet 1962 indépendance de l’Algérie'],
+  ['construction europeenne|union europeenne|maastricht|traite de rome|ceca|cee|schuman|brexit', 'CONSTRUCTION EUROPÉENNE : 9 mai 1950 déclaration Schuman ; 1951 CECA (6 pays) ; 25 mars 1957 traité de Rome, CEE ; 1973 entrée du Royaume-Uni, de l’Irlande et du Danemark ; 1992 traité de Maastricht, Union européenne ; 2002 pièces et billets en euros ; 2004 entrée de 10 pays ; 2013 entrée de la Croatie ; 2020 sortie du Royaume-Uni (27 pays)'],
+  ['(?:iv|v|ive|ve|cinquieme|quatrieme|5e|4e) republique|de gaulle|1958|mai 68|mai 1968|mitterrand|loi veil|simone veil|vote des femmes|droit de vote des femmes|securite sociale|cohabitation', 'FRANCE DEPUIS 1944 : 21 avril 1944 droit de vote des femmes (premier vote le 29 avril 1945) ; 1945 Sécurité sociale ; 1946 IVe République ; 4 octobre 1958 Constitution de la Ve République ; 1958-1969 de Gaulle président (élu en décembre 1958, prend ses fonctions en janvier 1959) ; 1962 référendum : président élu au suffrage universel direct ; mai 1968 ; 1974 majorité à 18 ans ; janvier 1975 loi Veil sur l’IVG ; 1981 élection de Mitterrand, première alternance, abolition de la peine de mort ; 1986 première cohabitation ; 2000 loi sur la parité ; 2013 mariage pour tous'],
+  ['louis xiv|monarchie absolue|absolutisme|versailles|richelieu|edit de nantes|henri iv|colbert', 'MONARCHIE ABSOLUE : 1598 édit de Nantes (Henri IV) ; 1624-1642 Richelieu principal ministre de Louis XIII ; 1643-1715 règne de Louis XIV ; 1661 il gouverne seul, sans principal ministre ; 1682 la cour s’installe à Versailles ; 1685 révocation de l’édit de Nantes'],
+  ['grandes decouvertes|christophe colomb|renaissance|reforme protestante|luther|francois ier|magellan|gutenberg|humanisme|guerres de religion', 'XVe-XVIe SIÈCLES : vers 1450 imprimerie de Gutenberg ; 1453 prise de Constantinople par les Ottomans ; 1492 Christophe Colomb atteint l’Amérique ; 1517 thèses de Luther ; 1515-1547 règne de François Ier ; 1519-1522 premier tour du monde (Magellan meurt en 1521, Elcano le termine) ; 1539 ordonnance de Villers-Cotterêts ; 24 août 1572 massacre de la Saint-Barthélemy ; 1598 édit de Nantes'],
+  ['(?:siecle|philosophes?|philosophie|idees) des lumieres|les lumieres|voltaire|rousseau|montesquieu|diderot|encyclopedie|independance americaine|revolution americaine', 'LUMIÈRES : 1748 De l’esprit des lois (Montesquieu, séparation des pouvoirs) ; 1751-1772 Encyclopédie (Diderot et d’Alembert) ; 1762 Du contrat social (Rousseau, souveraineté du peuple) ; 1763 Traité sur la tolérance (Voltaire) ; 4 juillet 1776 Déclaration d’indépendance des États-Unis'],
+  ['rome antique|empire romain|jules cesar|auguste|alesia|vercingetorix|republique romaine|romains?|constantin|christianisme', 'ROME : 753 av. J.-C. fondation légendaire de Rome ; 52 av. J.-C. Alésia (César bat Vercingétorix) ; 44 av. J.-C. assassinat de César (dictateur, jamais empereur) ; 27 av. J.-C. Auguste, premier empereur ; 212 édit de Caracalla (citoyenneté) ; 313 édit de Milan (Constantin, liberté de culte) ; 476 fin de l’Empire romain d’Occident']
+].map(function(r) { return [new RegExp('(?:^|[^a-z0-9])(?:' + r[0] + ')(?![a-z0-9])'), r[1]]; });
+
+function histReperes(sujet) {
+  var mat = detectMat(sujet || '');
+  if (mat && mat !== 'Histoire-Geo') return '';
+  var t = String(sujet || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/g, 'oe').replace(/[’`]/g, "'");
+  var faits = HIST_REPERES.map(function(r) { var m = t.match(r[0]); return m ? { i: m.index, f: r[1] } : null; }).filter(Boolean)
+    .sort(function(a, b) { return a.i - b.i; }).slice(0, 2).map(function(x) { return x.f; });
+  if (!faits.length) return '';
+  return 'REPÈRES VÉRIFIÉS, prioritaires sur ta mémoire. Choisis ceux qui servent au sujet. N\'ajoute une autre date précise, un autre personnage ou un récit jour par jour que si tu en es certain :\n' +
+    faits.join('.\n') + '.\n';
+}
+
 function niveauPrompt(mode, sujet) {
   var c = getClasse(), n = NIVEAUX[c];
   /* Matiere reconnue -> seulement son programme detaille (plus precis et ~400 jetons de moins,
@@ -184,6 +215,7 @@ function niveauPrompt(mode, sujet) {
     'L\'élève est en ' + c + ' (' + n.cycle + ', programme officiel français). Tutoie-le.\n' +
     'FAÇON DE PARLER : ' + n.ton + '\n' +
     (bloc || ('PROGRAMME DE ' + c.toUpperCase() + ' : ' + n.prog + '\n' + NIVEAU_REPERES + '\n')) +
+    histReperes(sujet) +
     'N\'affirme JAMAIS qu\'une notion est « au programme de ' + c + ' » si le programme ci-dessus la place dans une autre classe.\n';
   if (mode === 'revision') {
     return base +
@@ -223,10 +255,11 @@ function niveauPromptCourt() {
 
 /* Ajoute le bloc niveau au message systeme (ou en cree un).
    mode : 'court' (une ligne), 'revision' (contenu genere), sinon chat */
-function _withNiveau(messages, mode) {
-  /* sujet = texte du dernier message de l'eleve (pour choisir le programme detaille) */
+function _withNiveau(messages, mode, sujetDonne) {
+  /* sujet = opts.sujet, sinon le dernier message de l'eleve (pour choisir le programme detaille) */
   var sujet = '';
-  for (var i = messages.length - 1; i >= 0; i--) {
+  if (typeof sujetDonne === 'string') sujet = sujetDonne;
+  else for (var i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role !== 'user') continue;
     var ct = messages[i].content;
     sujet = typeof ct === 'string' ? ct : (Array.isArray(ct) ? ct.map(function(p) { return p.text || ''; }).join(' ') : '');

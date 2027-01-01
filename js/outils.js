@@ -562,9 +562,8 @@ async function startVQ(rejouer) {
     '<div class="rev-loading-txt">Génération des questions...</div>' +
     '<div class="rev-loading-sub">Quelques secondes</div></div>';
   try {
-    var prompt = 'Génère exactement 8 flashcards sur le sujet EXACT : "' + topic + '" (niveau ' + getClasse() + ').\nFORMAT OBLIGATOIRE — uniquement ce tableau, rien d\'autre :\n| Question | Réponse |\n| --- | --- |\n' + FLASH_BARRE + 'Toutes les questions doivent porter UNIQUEMENT sur "' + topic + '".';
-    var reply;
-    reply = await callGroq([{role:'system',content:SCOLARIA_SYSTEM},{role:'user',content:prompt}], undefined, { niveau: 'revision' });
+    var prompt = 'Crée exactement 8 flashcards pour un quiz ORAL sur : « ' + topic + ' ». L\'élève répond à voix haute : réponses de quelques mots, faciles à dire, sans longue formule.\n' + FLASH_REGLES;
+    var reply = await callGroq([{role:'system',content:IA_BASE},{role:'user',content:prompt}], undefined, { niveau: 'revision', sujet: topic });
     if (gen !== vqGen) return;
     vqCards = parseFlashCards(reply, 8);
     if (!vqCards.length) throw new Error('Aucune question générée — réessaie avec un autre sujet');

@@ -157,65 +157,30 @@ async function revStart() {
 
   /* Construire le prompt selon le type */
   var prompt = '';
+  var surQuoi = cours ? 'basées UNIQUEMENT sur le cours ci-dessous' : 'sur : « ' + topic + ' »';
   if (type === 'flashcards') {
-    var flashLogic =
-      'RAISONNE COMME UN ELEVE DE ' + getClasse().toUpperCase() + ' QUI REVISE CE CHAPITRE POUR UN CONTROLE :\n' +
-      '- Les questions portent sur le COEUR du sujet : definitions cles, formules, enonces, proprietes, methode pour appliquer, dans quels cas on utilise, et 1 a 2 exemples de calcul ou exercice type.\n' +
-      '- INTERDIT les questions de culture generale ou de biographie hors-sujet. Exemple : pour "theoreme de Pythagore", ne demande JAMAIS "qui est Pythagore ?" ni sa date de naissance. Demande l\'enonce, la formule, comment trouver l\'hypotenuse, comment verifier si un triangle est rectangle, etc.\n' +
-      '- Vise ce qui tombe VRAIMENT en controle sur ce sujet precis.\n' +
-      '- Chaque reponse est courte, precise et exacte (formule juste, valeurs correctes).\n';
-    if (cours) {
-      prompt = 'Genere exactement ' + limit + ' flashcards de revision basees UNIQUEMENT sur ce cours.\n' +
-        flashLogic +
-        'FORMAT OBLIGATOIRE — uniquement ce tableau, rien d\'autre :\n' +
-        '| Question | Réponse |\n| --- | --- |\n| ... | ... |\n' + FLASH_BARRE + '\n' +
-        'COURS :\n' + cours;
-    } else {
-      prompt = 'Genere exactement ' + limit + ' flashcards de revision sur le sujet : "' + topic + '".\n' +
-        flashLogic +
-        'FORMAT OBLIGATOIRE — uniquement ce tableau, rien d\'autre :\n' +
-        '| Question | Réponse |\n| --- | --- |\n| ... | ... |\n' + FLASH_BARRE +
-        'Les questions doivent porter UNIQUEMENT sur "' + topic + '". Aucun texte avant ni apres le tableau.';
-    }
+    prompt = 'Crée exactement ' + limit + ' flashcards de révision ' + surQuoi + '.\n' + FLASH_REGLES + (cours ? '\nCOURS :\n' + cours : '');
   } else if (type === 'fiche') {
     var ficheDepth = {
-      express: 'PROFONDEUR EXPRESS : 3 sections MAXIMUM (les plus importantes uniquement). 2-3 puces très courtes par section. Aller droit au but.',
-      normal:  'PROFONDEUR NORMALE : 4-5 sections. 3-5 puces par section. Tous les points importants couverts.',
-      complet: 'PROFONDEUR COMPLÈTE : toutes les sections obligatoires de la matière. 5-8 puces par section avec sous-détails. Exemples développés step by step. Toutes les exceptions et pièges. Fiche exhaustive.'
+      express: 'FICHE EXPRESS : les 3 sections les plus utiles, 2 ou 3 puces chacune.',
+      normal:  'FICHE NORMALE : 4 ou 5 sections, 3 à 5 puces chacune. Tout ce qu\'il faut savoir pour le contrôle.',
+      complet: 'FICHE COMPLÈTE : 5 à 7 sections, 4 à 7 puces chacune, avec les détails' + (/^(Maths|Physique-Chimie|NSI)$/.test(detectMat(topic || cours)) ? ', un exemple résolu étape par étape' : '') + ' et les pièges.'
     };
-    var depthInstr = ficheDepth[dur] || ficheDepth.normal;
-    if (cours) {
-      prompt = 'Fais une fiche de révision basée UNIQUEMENT sur ce cours.\n' +
-        depthInstr + '\n' +
-        'FORMAT OBLIGATOIRE : ##FICHE##, TITRE:, MATIERE:, SECTION: (noms adaptés à la matière selon les règles reçues), RETENIR:, ##FINFICHE##.\n' +
-        'ZÉRO paragraphe — tout en puces bullet. Respecte exactement les SECTIONS OBLIGATOIRES de la matière.\n\nCOURS :\n' + cours;
-    } else {
-      prompt = 'Fais une fiche de révision sur : ' + topic + '\n' +
-        depthInstr + '\n' +
-        'FORMAT OBLIGATOIRE : ##FICHE##, TITRE:, MATIERE:, SECTION: (noms adaptés à la matière selon les règles reçues), RETENIR:, ##FINFICHE##.\n' +
-        'ZÉRO paragraphe — tout en puces bullet. Respecte exactement les SECTIONS OBLIGATOIRES de la matière. Niveau ' + getClasse() + '.';
-    }
+    prompt = 'Fais une fiche de révision ' + (cours ? 'basée UNIQUEMENT sur le cours ci-dessous' : surQuoi) + '.\n' +
+      (ficheDepth[dur] || ficheDepth.normal) + (cours ? '\n\nCOURS :\n' + cours : '');
   } else if (type === 'quiz') {
-    if (cours) {
-      prompt = 'Génère une interrogation de ' + limit + ' questions basées UNIQUEMENT sur ce cours (niveau ' + getClasse() + ').\n' +
-        'Mix : QCM (4 choix), vrai/faux, réponse courte. Donne la correction complète à la fin.\n\n' +
-        'COURS :\n' + cours;
-    } else {
-      prompt = 'Génère une interrogation de ' + limit + ' questions sur : "' + topic + '" (niveau ' + getClasse() + ').\n' +
-        'Questions portant UNIQUEMENT sur "' + topic + '". Mix : QCM (4 choix), vrai/faux, réponse courte.\n' +
-        'Donne la correction complète à la fin.';
-    }
+    prompt = 'Crée une interrogation de ' + limit + ' questions ' + surQuoi + '.\n' +
+      'Mélange QCM (4 choix, une seule bonne réponse, mauvais choix tirés d\'erreurs fréquentes), vrai/faux et réponses courtes, du plus simple au plus difficile. ' +
+      'À la fin, sous le titre « Correction », donne chaque réponse avec une courte explication.' + (cours ? '\n\nCOURS :\n' + cours : '');
   } else {
-    if (cours) {
-      prompt = 'Résume ce cours en ' + limit + ' points clés essentiels (liste numérotée, court et percutant).\n\nCOURS :\n' + cours;
-    } else {
-      prompt = 'Résume "' + topic + '" en ' + limit + ' points clés essentiels pour le ' + examLabel() + ' (liste numérotée, court et percutant). Sujet UNIQUEMENT : "' + topic + '".';
-    }
+    prompt = (cours ? 'Résume le cours ci-dessous' : 'Résume « ' + topic + ' »') + ' en ' + limit + ' points essentiels, dans un ordre logique : liste numérotée, 1 ou 2 phrases par point, mots-clés en gras.' +
+      (cours ? '\n\nCOURS :\n' + cours : '');
   }
 
   /* Système adapté selon la matière pour les fiches */
-  var detectedMat = (type === 'fiche') ? detectMat(topic + ' ' + cours) : '';
-  var activeSys = (type === 'fiche') ? buildFicheSys(detectedMat) : SCOLARIA_SYSTEM;
+  var sujetMat = detectMat(topic) ? topic : topic + ' ' + cours;   /* le titre d'abord : plus sur qu'un mot perdu dans le cours */
+  var activeSys = (type === 'fiche') ? buildFicheSys(detectMat(sujetMat)) : IA_BASE;
+  var optsIA = { niveau: 'revision', sujet: sujetMat };
 
   /* Tokens max selon profondeur et type */
   var revMaxTok = 1600;
@@ -232,7 +197,8 @@ async function revStart() {
     var reply = await callGroq([
       { role: 'system', content: activeSys },
       { role: 'user', content: prompt }
-    ], revMaxTok, { niveau: 'revision' });
+    ], revMaxTok, optsIA);
+    if (optsIA.coupee && type !== 'flashcards') toast(IA_COUPEE_TOAST, 5000);
 
     var attend = revAttend(gen);
     if (type === 'flashcards') {
@@ -346,8 +312,6 @@ function closeRevFullscreen() {
   if (fs) fs.style.display = 'none';
 }
 
-/* Consigne ajoutee aux demandes de flashcards */
-var FLASH_BARRE = 'Dans une question ou une réponse, écris la barre verticale \\| (valeur absolue : \\|x\\|).\n';
 /* Cellules d'une ligne de tableau. La barre sert aussi a |x| : « \| » est toujours du texte, et une
    vraie separation a un espace de chaque cote (« Que vaut |−5| ? | 5 »). Tableau serre (|a|b|) : toute barre separe. */
 function tabCellules(ligne) {
@@ -359,7 +323,7 @@ function tabCellules(ligne) {
 
 /* Parse un tableau markdown | Question | Reponse | en tableau de cards {q, a} */
 function parseFlashCards(md, limit) {
-  var cards = [];
+  var cards = [], vues = {};
   var lines = md.split('\n');
   var pastSep = false;
   for (var i = 0; i < lines.length; i++) {
@@ -374,7 +338,10 @@ function parseFlashCards(md, limit) {
     if (pastSep || cards.length > 0) {
       /* les cartes s'affichent en texte brut : on retire le gras/code markdown (**x**, __x__, `x`) */
       var clean = function(s) { return s.replace(/\*\*|__|`/g, ''); };
-      cards.push({ q: clean(parts[0]), a: clean(parts[1]) });
+      var q = clean(parts[0]), cle = q.toLowerCase();
+      if (vues['$' + cle]) continue;   /* l'IA repete parfois une question */
+      vues['$' + cle] = 1;
+      cards.push({ q: q, a: clean(parts[1]) });
     }
     if (cards.length >= limit) break;
   }

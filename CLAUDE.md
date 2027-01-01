@@ -22,7 +22,7 @@ Tu travailles sur **ScolarIA**, une application scolaire pour élèves français
 | `DOCUMENTATION.md` | Doc complète (architecture, connexions, fonctionnalités, données). |
 | `CONTEXTE-PROMPT.md` | Prompt de contexte à copier-coller dans une autre IA. |
 | `RECAP_SESSION.md` | **Objectifs / feuille de route** + checklist de session. |
-| `tests/run.mjs` | **Tests automatiques** (162 tests, ~1 min, sans dépendance : Node + Chrome du PC, Supabase et IA simulés). `node tests/run.mjs` après CHAQUE modif. Non déployé (`.vercelignore`). Détail : `DOCUMENTATION.md` § 8 bis. |
+| `tests/run.mjs` | **Tests automatiques** (163 tests, ~1 min, sans dépendance : Node + Chrome du PC, Supabase et IA simulés). `node tests/run.mjs` après CHAQUE modif. Non déployé (`.vercelignore`). Détail : `DOCUMENTATION.md` § 8 bis. |
 
 ### Connexions externes
 - **Supabase** (`vefnkztjmodchvmspukh`) : auth email/mdp, sync cloud (table `user_data`), Edge Function `groq-proxy`. ⚠️ Projet gratuit : **mis en pause après ~7 jours d'inactivité** → connexion ET IA cassées. **Évité par la tâche GitHub Actions `.github/workflows/supabase-reveil.yml`** (requête quotidienne + vérif auth, proxy IA et fonction supprimer-compte ; si ça ne répond pas, la tâche échoue et GitHub envoie un e-mail). Si l'adresse `*.supabase.co` ne répond plus : dashboard Supabase → Restore project.

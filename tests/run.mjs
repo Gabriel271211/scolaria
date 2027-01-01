@@ -1946,6 +1946,15 @@ async function testsNavigateur(nav, base) {
     o.sansErreur();
   });
 
+  await test('IA : fiche d\'histoire → noms français et rôle exact des personnages demandés', async () => {
+    await allerRev(); o.ia.push(iaTexte(FICHE)); o.appelsIA = [];
+    await o.ev('revPickType("fiche"); document.getElementById("rev-topic").value = "la Révolution française"; revStart()');
+    const e = envoye();
+    vrai(/jamais un nom anglais/.test(e.sys) && /rôle exact de chacun/.test(e.sys) && /Relis chaque date/.test(e.sys), 'consignes d\'histoire');
+    await allerRev(); await videRev();
+    o.sansErreur();
+  });
+
   await test('IA : fiche complète avec un cours entier → sous la limite Groq de 8 000 jetons', async () => {
     await allerRev(); o.ia.push(iaTexte(FICHE)); o.appelsIA = [];
     await o.ev('revDepuisCours("Les volcans", "Le magma remonte vers la surface. ".repeat(300), "fiche"); revCurDur = "complet"; revStart()');

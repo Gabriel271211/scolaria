@@ -215,6 +215,7 @@ Préfixe commun : `sk_`.
 ## 8 ter. Qualité des réponses de l'IA (janv. 2027)
 
 - Chaque fonction n'envoie que ses consignes : `IA_BASE` (ne rien inventer, refaire les calculs) + chat, fiche (`buildFicheSys`) ou flashcards (`FLASH_REGLES`).
+- Noms français obligatoires (sauf cours de langue), et en histoire : dates précises, rôle exact de chaque personnage. Ajouté après une fiche qui contenait « Tennis Court Oath » et « Danton, premier ministre ».
 - `sujet` (option de `callGroq`…) choisit le programme officiel envoyé. Avant, les consignes des flashcards (« exemple de calcul ») faisaient envoyer le programme de maths pour la Révolution ou les volcans.
 - Une fiche demandée dans le chat suit les mêmes règles que dans Révisions. Tableaux et code sont affichés proprement dans les fiches.
 - QCM : mauvais choix crédibles, ordre mélangé par l'app. Réponse coupée faute de place : signalée.

@@ -1737,6 +1737,7 @@ body.clavier .mascot-wrap { display: none; }
 .fwrap-paper table{background:rgba(255,255,255,.4);border:1.5px solid #b89a5e;width:calc(100% - 36px);margin:8px 18px;border-collapse:collapse;font-size:13px}
 .fwrap-paper table th{background:rgba(184,154,94,.25)!important;color:#3d2f15!important;border:1px solid #b89a5e!important;font-family:'Caveat',cursive;font-size:15px;padding:8px 10px}
 .fwrap-paper table td{border:1px solid #d4c5a0!important;color:#2a2515;padding:7px 10px}
+.fwrap-paper .fsec table{width:max-content!important;max-width:100%;margin:6px 0}
 #rev-fs-body.paper-bg{background:#e8e0ce}
 
 /* ── PROFIL — SECTION REPLIABLE ── */

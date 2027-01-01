@@ -860,13 +860,13 @@ async function scanGenerate(type) {
   var acts=document.getElementById('scan-actions'); if(acts) acts.style.display='none';
   res.innerHTML='<div class="rev-loading" style="padding:30px 0"><div class="rev-spin"></div><div class="rev-loading-txt">ScolarIA analyse ton cours...</div></div>';
   var prompt=fiche
-    ?'Voici la photo d\'un cours. Fais une fiche de révision basée UNIQUEMENT sur ce cours, au FORMAT FICHE (##FICHE##, TITRE:, MATIERE:, SECTION:, RETENIR:, ##FINFICHE##). Niveau '+getClasse()+'.'
-    :'Voici la photo d\'un cours. Génère 8 flashcards basées UNIQUEMENT sur ce cours.\nFORMAT OBLIGATOIRE, rien d\'autre :\nTITRE: sujet du cours (court)\n| Question | Réponse |\n| --- | --- |\n| ... | ... |\n'+FLASH_BARRE;
+    ?'Voici la photo d\'un cours. Fais une fiche de révision basée UNIQUEMENT sur ce cours, au FORMAT FICHE. Un mot illisible : ne devine pas, laisse-le de côté.'
+    :'Voici la photo d\'un cours. Génère 8 flashcards basées UNIQUEMENT sur ce cours. Un mot illisible : ne devine pas.\n'+FLASH_REGLES+'Seule exception au format : la toute première ligne est « TITRE: sujet du cours (court) », juste avant le tableau.';
   try{
-    var reply=await callGroqVision([{role:'system',content:SCOLARIA_SYSTEM},{role:'user',content:[
+    var reply=await callGroqVision([{role:'system',content:fiche?buildFicheSys(''):IA_BASE},{role:'user',content:[
       {type:'image_url',image_url:{url:scanImageData.full}},
       {type:'text',text:prompt}
-    ]}],2000,{niveau:'revision'});
+    ]}],2000,{niveau:'revision',sujet:''});
     var nom=((reply.match(/^\W*TITRE\W*:\s*(.+)$/im)||[])[1]||'').replace(/[*#\[\]]/g,'').trim().slice(0,60)||'Cours scanné';
     var cards=fiche?[]:parseFlashCards(reply,20);
     if(!fiche&&!cards.length) throw new Error('Les flashcards n\'ont pas pu être créées. Réessaie, avec une photo bien nette.');

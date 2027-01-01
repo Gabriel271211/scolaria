@@ -5,129 +5,68 @@
    ne peut utiliser que les fonctions des fichiers chargés AVANT celui-ci). */
 
 /* ══ GROQ API ══ */
-var SCOLARIA_SYSTEM = 'Tu es ScolarIA — assistant scolaire IA pour élèves français, du collège au lycée (6ème → Terminale).\n\n' +
-'RÈGLE N°1 — NE POSE JAMAIS DE QUESTION non demandée : tu expliques et tu t\'arrêtes.\n' +
-'RÈGLE N°2 — Reste STRICTEMENT sur le sujet demandé. Histoire = histoire uniquement. Maths = maths uniquement. Ne mélange jamais les matières.\n' +
-'RÈGLE N°3 — Fautes d\'orthographe : ne les signale JAMAIS. Comprends le sens et réponds directement.\n' +
-'RÈGLE N°4 — Interdit absolu : "Bien sûr !", "Absolument !", reformuler la question avant de répondre, poser une question non demandée.\n\n' +
-'FORMAT FICHE — utilise UNIQUEMENT quand on demande une fiche/révision :\n' +
-'RÈGLE ABSOLUE : ZÉRO PARAGRAPHE. Tout en listes à puces (• item), numérotées (1. item) ou tableaux markdown. Une puce = une info max 15 mots. **Gras** sur mots-clés/formules/dates. JAMAIS de phrases rédigées.\n\n' +
-'##FICHE##\n' +
-'TITRE:[sujet exact demandé]\n' +
-'MATIERE:[histoire|maths|français|physique|chimie|svt|anglais|espagnol|géo|philo|ses|autre]\n' +
-'SECTION:[nom de section adapté au contenu réel]\n' +
-'• [puce concise]\n' +
-'• [puce concise]\n' +
-'SECTION:[autre nom adapté]\n' +
-'• [puce]\n' +
-'RETENIR:\n' +
-'• [point clé à mémoriser]\n' +
-'• [point clé]\n' +
-'##FINFICHE##\n\n' +
-'FORMAT FLASH — utilise UNIQUEMENT quand on demande des flashcards :\n' +
-'| Question | Réponse |\n| --- | --- |\nToutes les questions portent UNIQUEMENT sur le sujet demandé.\n\n' +
-'En conversation normale : texte fluide, markdown simple. Format chat = pas de ##FICHE##.';
+/* Base commune a tous les appels. Chaque usage ajoute SES consignes (chat, fiche, flashcards) : avant,
+   toutes partaient a chaque fois, et le chat ou le quiz recevait le format des fiches pour rien. */
+var IA_BASE = 'Tu es ScolarIA, professeur particulier pour élèves français, du collège au lycée (6ème → Terminale).\n' +
+  'EXACTITUDE, le plus important : n\'écris que ce dont tu es sûr. N\'invente JAMAIS une date, un chiffre, une citation, un auteur ou une formule : dans le doute, laisse-le de côté. ' +
+  'Refais chaque calcul et vérifie l\'unité avant de donner un résultat.\n' +
+  'Reste strictement sur le sujet demandé. Écris en français correct, avec tous les accents. Formules en texte simple (x², √, fraction a/b), jamais en LaTeX.';
 
-/* ══ RÈGLES SPÉCIFIQUES PAR MATIÈRE ══ */
+var SCOLARIA_SYSTEM = IA_BASE + '\n\n' +
+  'TA FAÇON D\'EXPLIQUER :\n' +
+  '- Réponds d\'abord à la question en 1 ou 2 phrases, puis explique. Question simple = réponse courte.\n' +
+  '- Notion : l\'idée avec des mots simples, un exemple concret, puis l\'erreur à éviter.\n' +
+  '- Exercice : rappelle la règle utile, avance étape par étape en disant POURQUOI à chaque étape, et mets le résultat en gras.\n' +
+  '- L\'élève donne sa réponse : dis d\'abord si elle est juste, sinon montre l\'endroit exact de l\'erreur.\n' +
+  '- L\'élève n\'a pas compris : explique AUTREMENT (autre image, exemple plus simple), ne répète pas la même explication.\n' +
+  '- Ne pose pas de question et n\'en ajoute pas à la fin. Seule exception : il manque l\'énoncé ou une donnée, alors dis ce qui manque.\n' +
+  '- Ne signale pas les fautes d\'orthographe, sauf si l\'élève demande de corriger un texte.\n' +
+  '- Interdit : « Bien sûr ! », « Absolument ! », répéter la question.\n' +
+  '- Markdown simple : gras pour les mots importants, liste pour des étapes, tableau pour comparer.';
+
+var FICHE_FORMAT = 'FORMAT FICHE, rien avant ni après :\n' +
+  '##FICHE##\nTITRE:[sujet exact]\n' +
+  'MATIERE:[histoire|géo|maths|français|physique|chimie|svt|anglais|espagnol|philo|ses|autre]\n' +
+  'SECTION:[nom de la section]\n• [puce]\n• [puce]\nSECTION:[autre section]\n• [puce]\n' +
+  'RETENIR:\n• [3 à 5 points à savoir par cœur]\n##FINFICHE##\n' +
+  'RÈGLES : aucun paragraphe, seulement des puces (•), des étapes numérotées ou un tableau markdown. Une puce = une seule idée, 20 mots maximum, mais compréhensible seule. ' +
+  '**Gras** sur les mots-clés, formules et dates. Ne répète pas la même information dans deux sections.\n' +
+  'Les sections conseillées pour la matière sont un guide : garde celles qui servent vraiment à CE sujet, renomme-les si besoin, et n\'en remplis jamais une avec du contenu inventé ou hors sujet.';
+
+/* Consigne ajoutee aux demandes de flashcards */
+var FLASH_BARRE = 'Dans une question ou une réponse, écris la barre verticale \\| (valeur absolue : \\|x\\|).\n';
+var FLASH_REGLES = 'RÈGLES DES FLASHCARDS :\n' +
+  '- Ce qui tombe vraiment en contrôle : définitions, propriétés, formules, dates et causes, méthode, et 1 ou 2 applications (petit calcul, exemple à analyser). Pas d\'anecdote ni de biographie hors sujet.\n' +
+  '- Une carte = UNE seule idée. Question précise, qui se comprend seule et n\'a qu\'une bonne réponse. Pas de question à répondre par oui ou non.\n' +
+  '- Réponse exacte et courte (20 mots maximum). La question ne doit pas donner la réponse.\n' +
+  '- Toutes les cartes sont différentes, de la plus simple à la plus difficile.\n' +
+  'FORMAT, uniquement ce tableau, rien avant ni après :\n| Question | Réponse |\n| --- | --- |\n| ... | ... |\n' + FLASH_BARRE;
+
+/* ══ SECTIONS CONSEILLEES PAR MATIERE (fiches) ══
+   Avec les accents : l'IA recopie ces noms tels quels dans la fiche. */
 var _matRules = {
-  "Maths":
-    "--- MATIERE : MATHEMATIQUES ---\n" +
-    "SECTIONS OBLIGATOIRES (utilise EXACTEMENT ces noms dans SECTION:) : Formule | Variables | Exemple resolu | Pieges\n" +
-    "• SECTION:Formule — la formule seule sur sa ligne, en gras (**formule**), rien d'autre\n" +
-    "• SECTION:Variables — definir chaque lettre/symbole (ex : a = longueur en m)\n" +
-    "• SECTION:Exemple resolu — vraies valeurs numeriques, chaque etape numerotee, resultat en gras + unite\n" +
-    "• SECTION:Pieges — erreurs classiques (signe negatif oublie, unite non convertie, division par zero)\n" +
-    "Regle absolue : unite obligatoire sur chaque grandeur. Jamais de variable sans definition.",
-
-  "Physique-Chimie":
-    "--- MATIERE : PHYSIQUE-CHIMIE ---\n" +
-    "SECTIONS OBLIGATOIRES : Formule | Variables | Loi | Exemple resolu | Pieges\n" +
-    "• SECTION:Formule — symboles avec unites (ex : U [V] = R [Ohm] x I [A]), en gras\n" +
-    "• SECTION:Variables — symbole → nom → unite SI\n" +
-    "• SECTION:Loi — ce que dit la loi, domaine d'application\n" +
-    "• SECTION:Exemple resolu — application numerique pas a pas, resultat + unite\n" +
-    "• SECTION:Pieges — erreurs d'unites, mauvais isolement, confusion de signes\n" +
-    "Regle : chaque etape de calcul sur sa propre puce numerotee.",
-
-  "Histoire-Geo":
-    "--- MATIERE : HISTOIRE-GEOGRAPHIE ---\n" +
-    "SECTIONS OBLIGATOIRES : Reperes chronologiques | Contexte | Acteurs cles | Causes et Consequences | Chiffres cles | Vocabulaire | Pieges brevet\n" +
-    "• SECTION:Reperes chronologiques — date → evenement en 6 mots max, ordre chronologique\n" +
-    "• SECTION:Acteurs cles — nom → role → dates importantes (1 ligne par personne)\n" +
-    "• SECTION:Causes et Consequences — 2 blocs distincts, chacun en puces\n" +
-    "• SECTION:Chiffres cles — victimes, superficies, populations — en gras\n" +
-    "• SECTION:Vocabulaire — terme → definition courte (1 ligne)\n" +
-    "• SECTION:Pieges brevet — dates confondues, noms mal orthographies, anachronismes",
-
-  "Francais":
-    "--- MATIERE : FRANCAIS ---\n" +
-    "SECTIONS OBLIGATOIRES : Regle | Exemples | Contre-exemples | Exceptions | Pieges\n" +
-    "• SECTION:Regle — enoncee en 1-2 puces claires\n" +
-    "• SECTION:Exemples — 3-5 exemples avec le point-cle en gras\n" +
-    "• SECTION:Contre-exemples — ce qui est FAUX et pourquoi\n" +
-    "• SECTION:Exceptions — listees une par une\n" +
-    "• SECTION:Pieges — confusions frequentes (a/a, ou/ou, ces/ses...), erreurs au brevet\n" +
-    "Si conjugaison : ajouter SECTION:Conjugaison avec tableau je/tu/il/nous/vous/ils en colonnes.",
-
-  "SVT":
-    "--- MATIERE : SVT ---\n" +
-    "SECTIONS OBLIGATOIRES : Vocabulaire | Structures et roles | Processus | Chiffres cles | Liens cause-effet | Exemples\n" +
-    "• SECTION:Vocabulaire — terme → definition exacte (1 ligne)\n" +
-    "• SECTION:Structures et roles — organe/cellule → role precis\n" +
-    "• SECTION:Processus — fleches textuelles A → B → C → D\n" +
-    "• SECTION:Chiffres cles — valeurs avec unites en gras\n" +
-    "• SECTION:Liens cause-effet — que se passe-t-il si X est absent ou en exces\n" +
-    "• SECTION:Exemples — maladie, espece, experience reelle",
-
-  "Anglais":
-    "--- MATIERE : ANGLAIS ---\n" +
-    "SECTIONS OBLIGATOIRES : Structure | Usage | Conjugaison | Exemples | Irreguliers | Pieges\n" +
-    "• SECTION:Structure — 1 ligne en gras (ex : S + HAVE + V-ed + complement)\n" +
-    "• SECTION:Usage — quand utiliser cette forme, marqueurs temporels (since, for, yesterday...)\n" +
-    "• SECTION:Conjugaison — tableau : affirmatif | negatif | interrogatif (avec traduction)\n" +
-    "• SECTION:Exemples — 5-6 phrases avec traduction, varier affirmatif/negatif/interrogatif\n" +
-    "• SECTION:Irreguliers — base → past simple → past participle\n" +
-    "• SECTION:Pieges — faux amis, prononciation piegeuse",
-
-  "Espagnol":
-    "--- MATIERE : ESPAGNOL ---\n" +
-    "SECTIONS OBLIGATOIRES : Structure | Conjugaison | Usage | Exemples | Irreguliers | Pieges\n" +
-    "• SECTION:Structure — 1 ligne en gras\n" +
-    "• SECTION:Conjugaison — tableau yo/tu/el/nosotros/vosotros/ellos (avec traduction)\n" +
-    "• SECTION:Usage — quand utiliser cette forme, marqueurs temporels\n" +
-    "• SECTION:Exemples — 5-6 phrases avec traduction francaise\n" +
-    "• SECTION:Irreguliers — verbes irreguliers importants du groupe\n" +
-    "• SECTION:Pieges — faux amis espagnol-francais, accents, accords",
-
-  "Philosophie":
-    "--- MATIERE : PHILOSOPHIE ---\n" +
-    "SECTIONS OBLIGATOIRES : Question centrale | Definitions | Distinctions | Arguments | Auteurs | Citations\n" +
-    "• SECTION:Question centrale — formulee en 1 phrase precise\n" +
-    "• SECTION:Definitions — terme → definition rigoureuse\n" +
-    "• SECTION:Distinctions — X vs Y : en quoi deux notions proches different\n" +
-    "• SECTION:Arguments — 1 puce = 1 argument + justification, numerotes\n" +
-    "• SECTION:Auteurs — nom → idee principale → oeuvre cle\n" +
-    "• SECTION:Citations — entre guillemets, 1 ligne max, auteur mentionne",
-
-  "SES":
-    "--- MATIERE : SES ---\n" +
-    "SECTIONS OBLIGATOIRES : Definitions | Mecanisme | Acteurs | Donnees chiffrees | Exemple concret | Theories et Auteurs | Nuances\n" +
-    "• SECTION:Definitions — concept → definition rigoureuse (1 ligne)\n" +
-    "• SECTION:Mecanisme — processus en fleches A → B → C\n" +
-    "• SECTION:Acteurs — agent/institution → role precis\n" +
-    "• SECTION:Donnees chiffrees — stats, taux, indices en gras (source + annee)\n" +
-    "• SECTION:Exemple concret — situation reelle recente\n" +
-    "• SECTION:Theories et Auteurs — nom → these → courant de pensee\n" +
-    "• SECTION:Nuances — ce qui contredit ou nuance le mecanisme",
-
-  "NSI":
-    "--- MATIERE : NSI ---\n" +
-    "SECTIONS OBLIGATOIRES : Syntaxe | Parametres | Exemple minimal | Exemple complet | Erreurs frequentes\n" +
-    "• SECTION:Syntaxe — code indenté correctement (Python, HTML, SQL selon la lecon)\n" +
-    "• SECTION:Parametres — nom → type attendu → role (1 puce par parametre)\n" +
-    "• SECTION:Exemple minimal — code le plus court qui illustre le concept\n" +
-    "• SECTION:Exemple complet — cas d'usage reel avec entree/sortie\n" +
-    "• SECTION:Erreurs frequentes — TypeError, IndexError, boucle infinie, = vs =="
+  'Maths':
+    'Définition ou propriété (énoncé exact + formule en gras) | Notations (chaque lettre expliquée) | Méthode (étapes numérotées) | Exemple résolu (vraies valeurs, une étape par ligne, résultat en gras) | Pièges',
+  'Physique-Chimie':
+    'L\'essentiel (définitions, loi et quand elle s\'applique) | Formule (en gras, avec chaque grandeur : symbole, nom, unité) | Méthode | Exemple résolu (conversion, calcul, résultat avec unité) | Pièges (unités, confusions)',
+  'Histoire-Geo':
+    'En histoire : Repères (date → événement) | Contexte | Acteurs | Causes | Conséquences | Vocabulaire | Pièges. ' +
+    'En géographie : Notions clés | Localisation | Acteurs et enjeux | Exemple étudié | Vocabulaire | Pièges',
+  'Francais':
+    'En langue : Règle | Méthode pour reconnaître | Exemples (point-clé en gras) | Exceptions | Pièges ; conjugaison : tableau des personnes. ' +
+    'En littérature : Contexte et auteur | Thèmes | Procédés et effet produit | Exemples | Méthode pour le devoir',
+  'SVT':
+    'Vocabulaire (terme → définition) | Ce qui se passe (étapes avec des flèches A → B → C) | Structures et rôles | Causes et conséquences | Exemple ou expérience | Pièges',
+  'Anglais':
+    'Construction (affirmation, négation, question : tableau) | Emploi et mots-clés | Exemples traduits | Formes irrégulières | Pièges. Pour du vocabulaire : tableau mot | traduction | exemple',
+  'Espagnol':
+    'Construction ou conjugaison (tableau yo, tú, él, nosotros, vosotros, ellos) | Emploi | Exemples traduits | Irréguliers | Pièges. Pour du vocabulaire : tableau mot | traduction | exemple',
+  'Philosophie':
+    'Problème (une question précise) | Définitions | Distinctions | Thèses et arguments | Auteurs (idée principale, œuvre) | Exemples pour la dissertation. Citation seulement si tu es certain du texte exact',
+  'SES':
+    'Définitions | Mécanisme (A → B → C) | Acteurs | Exemple concret | Auteurs et théories | Limites et débats. Chiffre seulement si tu en es certain, avec l\'année',
+  'NSI':
+    'Idée | Syntaxe (code indenté entre ```) | Exemple commenté avec son résultat | Erreurs fréquentes'
 };
 
 /* Mots ENTIERS, sans accents : « parallèles » ne contient plus « allèle », « droites » n'est plus « roi »,
@@ -166,20 +105,27 @@ function detectMat(text) {
   return '';
 }
 
-/* Construire le system prompt enrichi pour les fiches */
+/* Prompt systeme des fiches : base + format + sections de la matiere ('' = l'IA choisit les sections) */
 function buildFicheSys(mat) {
-  var base = SCOLARIA_SYSTEM;
-  if (mat && _matRules[mat]) {
-    return base + '\n\n' + _matRules[mat].replace(/brevet/g, examLabel());
-  }
-  /* Fallback : instructions génériques multi-matière */
-  return base + '\n\n--- SECTIONS PAR MATIERE (detection auto) ---\n' +
-    '• Maths : Formule | Variables | Exemple resolu | Pieges\n' +
-    '• Histoire-Geo : Reperes chronologiques | Contexte | Acteurs | Causes et Consequences | Vocabulaire\n' +
-    '• Francais : Regle | Exemples | Contre-exemples | Exceptions | Pieges\n' +
-    '• SVT : Vocabulaire | Structures et roles | Processus | Chiffres | Exemples\n' +
-    '• Anglais/Espagnol : Structure | Conjugaison | Exemples | Pieges';
+  return IA_BASE + '\n\n' + FICHE_FORMAT + '\n' + (_matRules[mat]
+    ? 'SECTIONS CONSEILLÉES : ' + _matRules[mat] + '.'
+    : 'Choisis les sections selon la matière (par exemple : définitions, explication, exemple, méthode, pièges).');
 }
+
+/* Suite de la conversation (« et pourquoi ? », « explique autrement ») : la matiere est dans un message
+   precedent de l'eleve. Un nouveau sujet non reconnu reste '' (mieux que la mauvaise matiere). */
+var SUITE_CHAT = /^(?:et\b|mais\b|donc\b|ok\b|pourquoi|comment ça|encore|continue|refais|recommence|explique[- ](?:moi )?(?:mieux|encore|autrement|plus|ça)|(?:j.|je )(?:n.|ne )?(?:ai |comprends? |vois )?(?:pas|rien)|plus (?:simple|court|long|de d[ée]tail)|un autre|une autre|d.autres|donne[- ]?(?:moi )?(?:un |une |des |d.)?autres?|(?:fais|cr[ée]e)[- ]?(?:moi )?(?:une |des )?(?:fiche|flashcards?) (?:l[àa]-dessus|sur [çc]a)|c.est quoi la (?:suite|r[ée]ponse))/i;
+function chatSujet(text, hist) {
+  if (detectMat(text) || !SUITE_CHAT.test(String(text).trim())) return text;
+  for (var i = (hist || []).length - 1, vus = 0; i >= 0 && vus < 4; i--) {
+    if (hist[i].role !== 'user') continue;
+    vus++;
+    if (detectMat(hist[i].content)) return hist[i].content;
+  }
+  return text;
+}
+/* Matieres ou l'on calcule : l'IA reflechit plus avant d'ecrire (une etape fausse = tout est faux) */
+function chatEffort(sujet) { return /^(?:Maths|Physique-Chimie|NSI)$/.test(detectMat(sujet)) ? 'medium' : 'low'; }
 
 /* L'app n'appelle plus Groq en direct : tout passe par une Edge Function
    Supabase (groq-proxy) qui garde la clé GROQ_API_KEY cote serveur.
@@ -264,10 +210,13 @@ function _cleanFormules(t) {
 }
 
 /* opts.noNiveau : pas de bloc niveau (formats stricts)
-   opts.niveau : 'court' (correcteurs) | 'revision' (fiches, flashcards, quiz...) | absent = chat */
+   opts.niveau : 'court' (correcteurs) | 'revision' (fiches, flashcards, quiz...) | absent = chat
+   opts.sujet : texte qui sert a reconnaitre la matiere. A donner des que la demande contient des consignes :
+   « exemple de calcul » dans les consignes des flashcards envoyait le programme de MATHS pour la Revolution.
+   opts.coupee est mis a true quand la reponse s'arrete faute de place (a signaler a l'eleve). */
 function _applyNiveau(messages, opts) {
   if (opts && opts.noNiveau) return messages;
-  return _withNiveau(messages, opts && opts.niveau);
+  return _withNiveau(messages, opts && opts.niveau, opts && opts.sujet);
 }
 var AI_EMPTY_MSG = 'L\'IA n\'a pas répondu, réessaie.';
 
@@ -293,6 +242,7 @@ async function _groqJeton() {
 }
 var GROQ_TIMEOUT_MS = 90000;
 var GROQ_SILENCE_MS = 25000;   /* reponse affichee au fur et a mesure : silence maximum entre deux morceaux */
+var IA_COUPEE_TOAST = 'La fin manque peut-être : le sujet est long. Essaie un sujet plus précis.';
 var AI_COUPEE_MSG = 'La réponse s\'est arrêtée en route. Vérifie ta connexion et réessaie.';
 /* Erreur technique (Groq / proxy, en anglais) -> phrase simple. Le detail reste dans la console. */
 function _iaErrMsg(msg, status) {
@@ -365,6 +315,7 @@ async function callGroq(messages, maxTok, opts) {
   var effort = (opts && opts.effort) || ((opts && opts.niveau === 'revision') ? 'medium' : 'low');
   var res = await _groqFetch({ model: AI_TEXT_MODEL, reasoning_effort: effort, max_tokens: (maxTok || 1800) + (effort === 'medium' ? 1500 : 600), messages: messages });
   var data = await _groqJson(res);
+  if (opts && data.choices && data.choices[0] && data.choices[0].finish_reason === 'length') opts.coupee = true;
   /* gpt-oss peut tout depenser en reflexion et renvoyer un texte vide : on le signale */
   var txt = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
   if (!txt.trim()) throw new Error(AI_EMPTY_MSG);
@@ -441,7 +392,8 @@ async function callGroqWeb(messages, maxTok) {
    Avec opts.tools, renvoie { text, toolCalls: [{ name, args }] } au lieu d'un texte. */
 async function callGroqStream(messages, onToken, maxTok, opts) {
   messages = _applyNiveau(messages, opts);
-  var payload0 = { model: AI_TEXT_MODEL, reasoning_effort: 'low', max_tokens: (maxTok || 1800) + 600, messages: messages, stream: true };
+  var effort = (opts && opts.effort) || 'low';
+  var payload0 = { model: AI_TEXT_MODEL, reasoning_effort: effort, max_tokens: (maxTok || 1800) + (effort === 'medium' ? 1500 : 600), messages: messages, stream: true };
   if (opts && opts.tools) { payload0.tools = opts.tools; payload0.tool_choice = opts.toolChoice || 'auto'; }
   var res = await _groqFetch(payload0);
   if (!res.ok || !res.body) { await _groqJson(res); throw new Error(AI_EMPTY_MSG); }
@@ -473,6 +425,7 @@ async function callGroqStream(messages, onToken, maxTok, opts) {
       if (payload === '[DONE]') continue;
       try {
         var j = JSON.parse(payload);
+        if (opts && j.choices && j.choices[0] && j.choices[0].finish_reason === 'length') opts.coupee = true;
         if (j.error) errFlux = j.error.message || 'erreur';
         var d = (j.choices && j.choices[0] && j.choices[0].delta) || {};
         if (d.content) { full += d.content; if (!_aff) _aff = setTimeout(_afficher, 80); }
@@ -514,7 +467,7 @@ var GRADER_RULE = ' Ta réponse commence OBLIGATOIREMENT par le mot CORRECT ou I
 var CORRECTEUR_SYS = 'Tu es un professeur bienveillant qui corrige la réponse d\'un élève.\n' +
   'RÈGLES :\n' +
   '- La « réponse prévue » n\'est qu\'UN EXEMPLE de bonne réponse, pas la seule. Si la question admet plusieurs bonnes réponses (une cause parmi d\'autres, un exemple, un personnage, une date équivalente, un synonyme, une autre méthode, une autre formulation…), TOUTE réponse juste est CORRECTE, même si elle est différente de l\'exemple.\n' +
-  '- Juge le FOND avec tes connaissances du cours : la réponse de l\'élève répond-elle correctement à la question posée ?\n' +
+  '- Juge le FOND avec tes connaissances du cours : la réponse de l\'élève répond-elle correctement à la question posée ? Pour un calcul, refais-le toi-même. Si la réponse prévue te semble fausse, fie-toi au cours.\n' +
   '- Ignore l\'orthographe, les accents, les majuscules, les fautes de frappe et la façon de formuler.\n' +
   '- Si la question demande plusieurs éléments (« deux causes »), il faut ce nombre d\'éléments justes.\n' +
   '- Une réponse fausse, hors sujet, trop vague ou « je ne sais pas » est INCORRECTE.\n' +

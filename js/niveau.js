@@ -223,10 +223,11 @@ function niveauPromptCourt() {
 
 /* Ajoute le bloc niveau au message systeme (ou en cree un).
    mode : 'court' (une ligne), 'revision' (contenu genere), sinon chat */
-function _withNiveau(messages, mode) {
-  /* sujet = texte du dernier message de l'eleve (pour choisir le programme detaille) */
+function _withNiveau(messages, mode, sujetDonne) {
+  /* sujet = opts.sujet, sinon le dernier message de l'eleve (pour choisir le programme detaille) */
   var sujet = '';
-  for (var i = messages.length - 1; i >= 0; i--) {
+  if (typeof sujetDonne === 'string') sujet = sujetDonne;
+  else for (var i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role !== 'user') continue;
     var ct = messages[i].content;
     sujet = typeof ct === 'string' ? ct : (Array.isArray(ct) ? ct.map(function(p) { return p.text || ''; }).join(' ') : '');
